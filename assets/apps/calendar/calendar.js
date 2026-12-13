@@ -3780,8 +3780,8 @@ icsFileInput.addEventListener('change', function () {
     }));
 });
 
-// Always visible, not a click-to-open trigger. Clicking the search
-// button just focuses the input - results already render live.
+// Not a click-to-open trigger (a phone's is #search-open-button): clicking
+// the search button just focuses the input - results already render live.
 searchButton.addEventListener('click', function () {
     searchInput.focus();
 });

@@ -1076,10 +1076,6 @@ body > #view-menu-wrap {
   display: none;
 }
 
-#view-menu-wrap {
-  position: relative;
-}
-
 #view-menu-button {
   display: inline-flex;
   align-items: center;
