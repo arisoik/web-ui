@@ -131,6 +131,33 @@ public class CalendarEventTest {
             if (! "draft".equals(draft))
                 throw new AssertionError("The host should open one draft, to nobody, with the entry's details: " + draft);
             System.out.println("  ok   Email event as text opens a draft through the host");
+
+            // Android's Back is a step back in history here. It closes the "+N" list of a day that
+            // holds more than its cell shows, alone and with the details of one of its entries.
+            for (int i = 1; i <= 8; i++)
+                CalendarApp.write(d, month, "crowd-" + i + ".ics", String.join("\r\n", "BEGIN:VCALENDAR", "VERSION:2.0",
+                        "PRODID:-//browser test//EN", "BEGIN:VEVENT", "UID:crowd-" + i, "DTSTAMP:20260101T090000Z",
+                        "DTSTART;VALUE=DATE:" + day.format(DateTimeFormatter.BASIC_ISO_DATE),
+                        "DTEND;VALUE=DATE:" + day.plusDays(1).format(DateTimeFormatter.BASIC_ISO_DATE),
+                        "SUMMARY:Crowd " + i, "END:VEVENT", "END:VCALENDAR", ""));
+            CalendarEmptyTest.refresh(d);
+            CalendarApp.monthView(d);
+            String more = "Array.from(document.querySelectorAll('#calendar [role=\"gridcell\"] *'))"
+                    + ".find(e => e.children.length === 0 && /^\\+\\d/.test(e.textContent.trim()))";
+            String list = "document.querySelector('.pg-more-list:not([hidden])')";
+            String details = "document.getElementById('event-popover').classList.contains('open')";
+            CalendarApp.waitInFrame(d, "a day with more than it shows", more, 30_000);
+            CalendarApp.inFrame(d, more + ".click(); return 1;");
+            CalendarApp.waitInFrame(d, "the list of the day's entries", list, 10_000);
+            CalendarApp.inFrame(d, "history.back(); return 1;");
+            CalendarApp.waitInFrame(d, "Back to close the list", "!" + list, 10_000);
+            CalendarApp.inFrame(d, more + ".click(); return 1;");
+            CalendarApp.waitInFrame(d, "the list again", list, 10_000);
+            CalendarApp.inFrame(d, "document.querySelector('.pg-more-list [data-search-event-id]').click(); return 1;");
+            CalendarApp.waitInFrame(d, "the details of an entry in the list", details, 10_000);
+            CalendarApp.inFrame(d, "history.back(); return 1;");
+            CalendarApp.waitInFrame(d, "Back to close the details and the list under them", "!" + list + " && !" + details, 10_000);
+            System.out.println("  ok   Back closes the \"+N\" list, alone and under the details of one of its entries");
             System.out.println("PASS");
         } finally {
             if (own != null)

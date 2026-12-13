@@ -3951,7 +3951,9 @@ function closeTopmostOverlay() {
     else if (scopeModalBackdrop.classList.contains('open')) closeScopeModal();
     else if (gotoDateBackdrop.classList.contains('open')) closeGotoDatePicker();
     else if (calendarModalBackdrop.classList.contains('open')) closeCalendarModal();
-    else if (popover.classList.contains('open')) hideEventPopover();
+    // Details opened from the "+N" list go with it, as Escape already takes both.
+    else if (popover.classList.contains('open')) { hideEventPopover(); closeMoreList(); }
+    else if (document.querySelector('.pg-more-list:not([hidden])')) closeMoreList();
     // The results and the phone's unfolded search go in one press: Android
     // ignores a second Back armed from inside the first (see popstate below).
     else if (searchResults.classList.contains('open')) { closeSearchResults(); foldSearch(); }
@@ -3981,7 +3983,17 @@ document.querySelectorAll('[data-close-dialog]').forEach(function (button) {
 // call site), so a MutationObserver arms this reactively rather than
 // hooking every open*() function individually.
 function anyOverlayOpen() {
-    return !!document.querySelector('.event-modal-backdrop.open, .calendar-menu.open, #event-popover.open, #search-results.open, #sidebar-backdrop.open, #utility-bar.searching');
+    return !!document.querySelector('.event-modal-backdrop.open, .calendar-menu.open, #event-popover.open, #search-results.open, #sidebar-backdrop.open, #utility-bar.searching, .pg-more-list:not([hidden])');
+}
+
+// FullCalendar's "+N" list has no close of its own to call, only its button,
+// and leaves the page a moment after that is pressed. Hidden at once, it no
+// longer counts as open to a Back that is deciding whether to arm another.
+function closeMoreList() {
+    let list = document.querySelector('.pg-more-list:not([hidden])');
+    if (!list) return;
+    list.hidden = true;
+    list.querySelector('button').click();
 }
 
 // history.state itself is the "armed" flag, not a hand-tracked variable -
@@ -3993,9 +4005,11 @@ function armOverlayBackHandling() {
     history.pushState({ calendarOverlay: true }, '');
 }
 
+// childList as well: the "+N" list is not a class on something already there,
+// FullCalendar adds it to the body.
 new MutationObserver(function () {
     if (anyOverlayOpen()) armOverlayBackHandling();
-}).observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true });
+}).observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true, childList: true });
 
 // Same idea as the overlay guard above, for the root/idle state. A page
 // can't force its own hosting Activity to exit (no web API for that), so
