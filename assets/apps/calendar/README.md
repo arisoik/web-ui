@@ -462,6 +462,13 @@ Gotchas in this version, each of which the code comments point back here for:
 - Once you replace the children of `datesSet`'s title heading yourself,
   FullCalendar's vdom stops updating it. Read `arg.view.title`, never the
   heading's own `textContent`.
+- Class-name options (`eventClass`, `eventTimeClass`, `columnMoreLinkClass`)
+  are joined with the theme's own rather than replacing them, so they are how
+  the app marks elements whose theme classes are hashed. The skeleton's flex
+  utilities carry `!important`, so undoing one (the time grid's "+N" badge)
+  needs `!important` too.
+- The default short times come out as "07" and "09" in a 24-hour locale;
+  `slotHeaderFormat` and `eventTimeFormat` are set in full there.
 
 ## Service worker
 
