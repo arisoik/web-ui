@@ -17,6 +17,7 @@ public class CalendarEventTest {
 
     static final String TITLE = "Quarterly review";
     static final String WHERE = "Room 2, upstairs";
+    static final String LINK = "https://example.com/agenda_(draft)";
 
     public static void main(String[] args) throws Exception {
         try {
@@ -53,6 +54,7 @@ public class CalendarEventTest {
             CalendarApp.inFrame(d,
                     CalendarApp.setField("event-title", TITLE)
                             + CalendarApp.setField("event-location", WHERE)
+                            + CalendarApp.setField("event-description", "Agenda (" + LINK + ").")
                             + CalendarApp.setField("event-start-date", date)
                             + CalendarApp.setField("event-start-time", "10:00")
                             + CalendarApp.setField("event-end-date", date)
@@ -86,6 +88,31 @@ public class CalendarEventTest {
                             + ".some(e => e.textContent.indexOf(" + CalendarApp.quote(TITLE) + ") !== -1)",
                     60_000);
             System.out.println("  ok   on the grid again after a reload");
+
+            // The frame's sandbox opens no windows, so the host opens a link in the description,
+            // and says where it goes first. What it opens is read off window.open: the driver has
+            // no call for another tab.
+            CalendarApp.openPopover(d, TITLE);
+            CalendarApp.inFrame(d, "let link = document.querySelector('#popover-description a');"
+                    + "if (!link || link.textContent !== arguments[0])"
+                    + "  throw new Error('no link for the address in ' + document.getElementById('popover-description').textContent);"
+                    + "link.click(); return 1;", LINK);
+            d.waitForScript("Peergos' question about the link", "!!document.getElementById('confirm-body-id')", 30_000);
+            Object opened = d.script("let opened = [];"
+                    + "window.open = function() { opened.push(Array.from(arguments).join(' ')); return null; };"
+                    + "let said = document.getElementById('confirm-body-id').textContent.trim();"
+                    + "Array.from(document.querySelectorAll('.pg-dialog__actions button'))"
+                    + "  .find(b => b.textContent.trim() === 'Yes').click();"
+                    + "return said === arguments[0] && opened.join('|') === arguments[0] + ' _blank noopener,noreferrer'"
+                    + "  ? 'opened' : said + ' / ' + opened.join('|');", LINK);
+            if (! "opened".equals(opened))
+                throw new AssertionError("The host should name the address, then open it in a tab of its own: " + opened);
+            CalendarApp.inFrame(d, "hostSend({type: 'openLink', url: 'javascript:alert(1)'});"
+                    + "hostSend({type: 'openLink', url: 'file:///etc/hosts'}); return 1;");
+            WebDriver.sleep(1500);
+            if (! Boolean.FALSE.equals(d.script("return !!document.getElementById('confirm-header-id')")))
+                throw new AssertionError("Only http and https addresses should get as far as a question");
+            System.out.println("  ok   a link in the description is opened by the host, after asking");
             System.out.println("PASS");
         } finally {
             if (own != null)

@@ -498,7 +498,8 @@ module.exports = {
             listCalendarIds: function(data) { that.listCalendarIds(calendar, data); },
             requestRenameCalendar: function(data) { that.renameCalendarRequest(calendar, data.calendar, data.newName); },
             requestCalendarColorChange: function(data) { that.calendarColorChangeRequest(calendar, data.calendarName, data.newColor); },
-            openShare: function(data) { that.openShareDialog(data); }
+            openShare: function(data) { that.openShareDialog(data); },
+            openLink: function(data) { that.openLinkRequest(data.url); }
         });
         // The `e.source` identity check is what actually gates this: only the
         // calendar frame's own window can be the source, whatever origin it
@@ -1439,6 +1440,23 @@ module.exports = {
             return null;
         });
         return future;
+    },
+    // The frame's sandbox opens no windows, so a link in an entry is opened from here: http or
+    // https only, and once the user has read where it goes. The address shown is the parsed one,
+    // which is what the browser will ask for.
+    openLinkRequest: function(url) {
+        let that = this;
+        let target;
+        try { target = new URL(String(url)); } catch (e) { return; }
+        if (target.protocol !== 'http:' && target.protocol !== 'https:') return;
+        this.confirm_message = this.translate('CALENDAR.LINK.CONFIRM');
+        this.confirm_body = target.href;
+        this.confirm_consumer_cancel_func = function() { that.showConfirm = false; };
+        this.confirm_consumer_func = function() {
+            that.showConfirm = false;
+            window.open(target.href, '_blank', 'noopener,noreferrer');
+        };
+        this.showConfirm = true;
     },
     confirmDeleteCalendar: function(calendarName, deleteCalendarFunction, cancelFunction) {
 

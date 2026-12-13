@@ -1697,6 +1697,10 @@ function fillWithLinks(el, text) {
         link.textContent = url;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
+        // this frame may open no windows; the host asks first, then opens it
+        link.addEventListener('click', function (e) {
+            if (hostSend({ type: 'openLink', url: url })) e.preventDefault();
+        });
         el.appendChild(link);
         last = match.index + url.length;
         pattern.lastIndex = last;
