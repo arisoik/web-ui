@@ -1639,6 +1639,7 @@ function moveOccurrence(ev, scope, moved) {
 let DATE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { weekday: 'short', month: 'short', day: 'numeric' });
 let YEAR_DATE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 let LONG_DATE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+let PHONE_RANGE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { month: 'short', day: 'numeric', year: 'numeric' });
 let TIME_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { hour: 'numeric', minute: '2-digit' });
 
 // A date in a list that spans years, as mail and calendar apps write one: the year only when it is not
@@ -1672,7 +1673,8 @@ function formatPopoverTime(ev) {
 // read as markup.
 function fillWithLinks(el, text) {
     el.textContent = '';
-    let pattern = /https?:\/\/[^\s<>"]+/gi;
+    // a bidi control ends one, so it can't reorder how the link reads
+    let pattern = /https?:\/\/[^\s<>"\u202a-\u202e\u2066-\u2069]+/gi;
     let last = 0;
     let match;
     while ((match = pattern.exec(text)) !== null) {
@@ -2720,7 +2722,8 @@ function fitOneLine(area) {
 
 document.querySelectorAll('textarea.one-line').forEach(function (area) {
     area.addEventListener('keydown', function (e) {
-        if (e.key !== 'Enter' || e.isComposing) return;
+        // Safari's Enter that ends a composition has isComposing false, keyCode 229
+        if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
         e.preventDefault();
         let save = area.form && area.form.querySelector('button[type="submit"]');
         if (save && !save.disabled && save.style.display !== 'none') save.click();
@@ -2760,7 +2763,11 @@ function openDialog(backdrop, initialFocus) {
     if (openDialogs.length === 0) document.addEventListener('keydown', onDialogTab, true);
     openDialogs.push({ backdrop: backdrop, dialog: dialog, opener: document.activeElement });
     backdrop.classList.add('open');
-    dialog.querySelectorAll('textarea.one-line').forEach(fitOneLine);
+    dialog.querySelectorAll('textarea.one-line').forEach(function (area) {
+        // one from a file can hold a line break, which a one-line field never kept
+        area.value = area.value.replace(/[\r\n]+/g, ' ');
+        fitOneLine(area);
+    });
     dialog.querySelectorAll('.date-field input').forEach(showDateText);
     // Focus lands on the first field where there is one to fill in, and on
     // the dialog itself otherwise - either way inside it, so the keyboard
@@ -4258,6 +4265,9 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
     // four-event day stretches its whole week to twice the others.
     dayMaxEvents: true,
     navLinks: true,
+    // FullCalendar picks the view a day link opens from the toolbar's
+    // buttons, and the phone's toolbar has none (toolbarFor).
+    navLinkDayClick: 'timeGridDay',
     nowIndicator: true,
     // Events are added by the host bridge once Calendar.vue sends `load`.
     eventClass: function (info) {
@@ -4348,7 +4358,7 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
         // them - the week-number gutter is Month's alone, since Year draws
         // twelve grids side by side and has no width to spare.
         calendarEl.dataset.view = arg.view.type;
-        phoneTitle.textContent = arg.view.title;
+        phoneTitle.textContent = phoneTitleText(arg.view);
         viewMenuLabel.textContent = VIEW_NAMES[arg.view.type] || '';
         viewMenu.querySelectorAll('[data-view]').forEach(function (item) {
             if (item.dataset.view === arg.view.type) item.setAttribute('aria-current', 'true');
@@ -4364,6 +4374,15 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
         makeTitleGotoDate(arg.view.title);
     }
 });
+
+// The phone's bar holds about half of the toolbar's title, so a range of days
+// has short months there: "Dec 7 – 13, 2026" keeps the last day in view where
+// "December 7 – 13, 2026" loses it.
+function phoneTitleText(view) {
+    if (view.type === 'dayGridMonth' || view.type === 'multiMonthYear') return view.title;
+    // currentEnd is the first day after the range
+    return PHONE_RANGE_FORMAT.formatRange(view.currentStart, new Date(view.currentEnd.getTime() - 1));
+}
 
 // The title opens go-to-date. FullCalendar draws it as plain text, again on
 // every change of range and whenever the toolbar is swapped (the phone's
@@ -4537,6 +4556,8 @@ calendarEl.addEventListener('keydown', function (e) {
 PHONE_QUERY.addEventListener('change', function () {
     closeAllCalendarMenus();
     foldSearch();
+    // open details that leave the phone's sheet are a popover again
+    if (!PHONE_QUERY.matches) popover.setAttribute('aria-modal', 'false');
     calendar.setOption('headerToolbar', toolbarFor(PHONE_QUERY.matches));
     makeTitleGotoDate(calendar.view.title);
     let type = calendar.view.type;
