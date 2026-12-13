@@ -194,6 +194,27 @@
   line-height: 17px;
 }
 
+/* Week between a phone's width and about 900px has columns a little narrower
+   than "10:00 - 12:30"; there the time is set smaller rather than cut, and
+   with the calendar list open beside them, on two lines. */
+@container (max-width: 100px) {
+  #calendar[data-view="timeGridWeek"] .pg-event-time {
+    font-size: 11px;
+  }
+}
+
+@container (max-width: 86px) {
+  #calendar[data-view="timeGridWeek"] .pg-event-time {
+    font-size: 10px;
+  }
+}
+
+@container (max-width: 72px) {
+  #calendar[data-view="timeGridWeek"] .pg-event-time {
+    white-space: normal;
+  }
+}
+
 /* The "+N" for the entries hidden beside a block (eventMaxStack in Week and
    3 days): a small badge across the column's edge at the top of the first
    hidden one, where the theme stretches a grey bar down the side of the block
@@ -212,6 +233,11 @@
   background: var(--fc-breezy-popover);
   box-shadow: 0 1px 4px rgba(0, 0, 0, .3);
   font-weight: 700;
+}
+
+/* The last column has the grid's edge beside it, which would cut the badge. */
+#calendar [role="gridcell"][data-date]:last-child .pg-more {
+  margin-inline-end: -2px;
 }
 
 /* "+N more" is an action, not another entry: a thin accent outline says so
@@ -292,7 +318,9 @@
 }
 
 /* On a phone each day's name runs across the top of its entries, rather than
-   down a column beside them that the titles need. */
+   down a column beside them that the titles need. It stays in view while its
+   entries scroll, as it did in its column, so it is filled in: the entries
+   pass under it. */
 @media (max-width: 700px) {
   #calendar[data-view="listWeek"] [role="listitem"] {
     flex-direction: column;
@@ -309,6 +337,8 @@
     width: auto;
     max-width: none;
     padding-block: 10px 2px;
+    z-index: 1;
+    background-color: var(--fc-breezy-background);
   }
 }
 
@@ -1107,7 +1137,7 @@ body > #view-menu-wrap {
     order: 1;
     flex: 1 1 auto;
     min-width: 0;
-    padding: 6px 8px;
+    padding: 6px 4px;
     border: 0;
     border-radius: var(--radius-control);
     background: transparent;
@@ -1744,8 +1774,10 @@ body > #view-menu-wrap {
   gap: 8px;
 }
 
+/* Twice the time's share: on a phone that is what "Wed, 20 May 2026" needs,
+   and "10:30 PM" still fits beside it. */
 .event-modal .date-time-row .date-field {
-  flex: 3;
+  flex: 2;
   min-width: 0;
 }
 
@@ -1781,6 +1813,14 @@ body > #view-menu-wrap {
   color: var(--fc-breezy-muted-foreground);
 }
 
+/* A touch screen's field ends in a small arrow, or nothing, where a
+   desktop's has its calendar button. */
+@media (hover: none) {
+  .date-text {
+    right: 24px;
+  }
+}
+
 @media (hover: hover) {
   .date-field:focus-within .date-text {
     display: none;
@@ -1792,7 +1832,7 @@ body > #view-menu-wrap {
 }
 
 .event-modal .date-time-row input[type="time"] {
-  flex: 2;
+  flex: 1;
   min-width: 0;
 }
 
@@ -2346,6 +2386,23 @@ body > #view-menu-wrap {
   position: sticky;
   bottom: 0;
   background: var(--fc-breezy-popover);
+}
+
+/* FullCalendar opens its "+N" list at the link and lets it run past the end
+   of the page. On a phone, where the grid behind takes the swipe that would
+   bring the rest into view, it lies along the bottom edge as the details do. */
+@media (max-width: 700px) {
+  .pg-more-list {
+    position: fixed !important;
+    top: auto !important;
+    bottom: 0;
+    left: 0 !important;
+    right: 0;
+    width: auto !important;
+    max-height: 75vh;
+    max-height: 75dvh;
+    overflow-y: auto !important;
+  }
 }
 
 /* On a phone the details are a sheet from the bottom edge, over a scrim that

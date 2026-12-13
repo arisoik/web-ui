@@ -463,7 +463,7 @@ Gotchas in this version, each of which the code comments point back here for:
   FullCalendar's vdom stops updating it. Read `arg.view.title`, never the
   heading's own `textContent`.
 - Class-name options (`eventClass`, `eventTimeClass`, `eventTitleClass`,
-  `columnMoreLinkClass`)
+  `columnMoreLinkClass`, `popoverClass`)
   are joined with the theme's own rather than replacing them, so they are how
   the app marks elements whose theme classes are hashed. The skeleton's flex
   utilities carry `!important`, so undoing one (the time grid's "+N" badge)

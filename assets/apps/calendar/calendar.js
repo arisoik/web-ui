@@ -1639,7 +1639,8 @@ function moveOccurrence(ev, scope, moved) {
 let DATE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { weekday: 'short', month: 'short', day: 'numeric' });
 let YEAR_DATE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 let LONG_DATE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-let PHONE_RANGE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { month: 'short', day: 'numeric', year: 'numeric' });
+let PHONE_RANGE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { month: 'short', day: 'numeric' });
+let PHONE_RANGE_YEAR_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { month: 'short', day: 'numeric', year: 'numeric' });
 let TIME_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { hour: 'numeric', minute: '2-digit' });
 
 // A date in a list that spans years, as mail and calendar apps write one: the year only when it is not
@@ -1678,8 +1679,18 @@ function fillWithLinks(el, text) {
     let last = 0;
     let match;
     while ((match = pattern.exec(text)) !== null) {
-        // the full stop or bracket that ends a sentence is not part of the address
-        let url = match[0].replace(match[0].indexOf('(') === -1 ? /[.,;:!?)\]]+$/ : /[.,;:!?\]]+$/, '');
+        // the full stop or bracket that ends a sentence is not part of the
+        // address; a closing bracket is, while the address opens one to match
+        let url = match[0];
+        let before;
+        do {
+            before = url;
+            url = url.replace(/[.,;:!?]+$/, '');
+            let close = url.slice(-1);
+            let open = { ')': '(', ']': '[' }[close];
+            if (open && url.split(close).length > url.split(open).length) url = url.slice(0, -1);
+        } while (url !== before);
+        if (!/^https?:\/\/./i.test(url)) continue;
         el.appendChild(document.createTextNode(text.slice(last, match.index)));
         let link = document.createElement('a');
         link.href = url;
@@ -3937,7 +3948,9 @@ function closeTopmostOverlay() {
     else if (gotoDateBackdrop.classList.contains('open')) closeGotoDatePicker();
     else if (calendarModalBackdrop.classList.contains('open')) closeCalendarModal();
     else if (popover.classList.contains('open')) hideEventPopover();
-    else if (searchResults.classList.contains('open')) closeSearchResults();
+    // The results and the phone's unfolded search go in one press: Android
+    // ignores a second Back armed from inside the first (see popstate below).
+    else if (searchResults.classList.contains('open')) { closeSearchResults(); foldSearch(); }
     else if (document.querySelector('.calendar-menu.open')) closeAllCalendarMenus();
     else if (utilityBar.classList.contains('searching')) foldSearch();
     else if (sidebarBackdrop.classList.contains('open')) closeSidebar();
@@ -4245,8 +4258,11 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
     toolbarElements: { viewMenu: function () { return { domNodes: [viewMenuWrap] }; } },
     views: {
         // The phone's week: seven columns of 50px hold no title. Its range
-        // names the days, as three of them are rarely a whole month.
+        // names the days, as three of them are rarely a whole month. A block
+        // says when it starts; "10:00-12:30" is wider than a phone's column,
+        // and its height against the hours says when it ends.
         timeGrid3Day: { type: 'timeGrid', duration: { days: 3 }, eventMaxStack: 1,
+            displayEventEnd: false,
             titleFormat: { year: 'numeric', month: 'long', day: 'numeric' } },
         // Entries that overlap in a column too narrow to share show the first
         // one whole and a "+N" for the rest, rather than slivers of each.
@@ -4278,10 +4294,11 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
         // column, drops its time (calendar.css) rather than run both out of it.
         return info.isShort ? kind + ' pg-short' : kind;
     },
-    // Breezy's own classes are hashed; these two are the app's.
+    // Breezy's own classes are hashed; these are the app's.
     eventTimeClass: 'pg-event-time',
     eventTitleClass: 'pg-event-title',
     columnMoreLinkClass: 'pg-more',
+    popoverClass: 'pg-more-list',
     // A quarter of an hour is 8px of grid; its block is drawn tall enough for
     // a line of title inside the theme's 4px insets.
     eventMinHeight: 24,
@@ -4376,12 +4393,17 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
 });
 
 // The phone's bar holds about half of the toolbar's title, so a range of days
-// has short months there: "Dec 7 – 13, 2026" keeps the last day in view where
-// "December 7 – 13, 2026" loses it.
+// is written short there, as the lists write a date: short months, and the
+// year only when it is not this one. "Nov 30 – Dec 6" fits a 360px phone
+// where "November 30 – December 6, 2026" loses its second half.
 function phoneTitleText(view) {
     if (view.type === 'dayGridMonth' || view.type === 'multiMonthYear') return view.title;
     // currentEnd is the first day after the range
-    return PHONE_RANGE_FORMAT.formatRange(view.currentStart, new Date(view.currentEnd.getTime() - 1));
+    let last = new Date(view.currentEnd.getTime() - 1);
+    let thisYear = new Date().getFullYear();
+    let format = view.currentStart.getFullYear() === thisYear && last.getFullYear() === thisYear
+        ? PHONE_RANGE_FORMAT : PHONE_RANGE_YEAR_FORMAT;
+    return format.formatRange(view.currentStart, last);
 }
 
 // The title opens go-to-date. FullCalendar draws it as plain text, again on
@@ -4565,6 +4587,16 @@ PHONE_QUERY.addEventListener('change', function () {
     else if (!PHONE_QUERY.matches && type === 'timeGrid3Day') calendar.changeView('timeGridWeek');
 });
 
+// A menu on the body stays where it opened, so a change of width - a phone
+// turned on its side - closes it. Not of height: the keyboard going away
+// under the tap that opened the menu changes that.
+let menuWindowWidth = window.innerWidth;
+window.addEventListener('resize', function () {
+    if (window.innerWidth === menuWindowWidth) return;
+    menuWindowWidth = window.innerWidth;
+    closeAllCalendarMenus();
+});
+
 phoneTitle.addEventListener('click', function () {
     toggleGotoDatePicker(phoneTitle);
 });
@@ -4590,7 +4622,10 @@ viewMenu.addEventListener('click', function (e) {
 // once it is left with nothing typed in it, a result is picked, or Escape or
 // Back is pressed. What was typed stays for the next time it opens.
 function foldSearch() {
+    // the field is about to be hidden; the keyboard goes back to its button
+    let focusBack = utilityBar.classList.contains('searching') && searchBar.contains(document.activeElement);
     utilityBar.classList.remove('searching');
+    if (focusBack) searchOpenButton.focus();
 }
 
 searchOpenButton.addEventListener('click', function () {
