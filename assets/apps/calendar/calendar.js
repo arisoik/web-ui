@@ -4251,7 +4251,8 @@ let SWIPE_MIN_DISTANCE = 50;
 let PULL_MIN_DISTANCE = 80;
 
 function scrolledToTop(target) {
-    for (let el = target; el && el !== calendarEl; el = el.parentElement) {
+    // all the way up: on a short screen the column around the calendar scrolls as well
+    for (let el = target; el; el = el.parentElement) {
         if (el.scrollTop > 0) return false;
     }
     return true;

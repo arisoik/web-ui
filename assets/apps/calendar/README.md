@@ -450,6 +450,10 @@ Gotchas in this version, each of which the code comments point back here for:
   hook, so Month's are moved out of the last column with CSS instead: the row
   opens a gutter and the number, absolutely positioned with an inline offset
   recomputed per row, is pinned into it.
+- The view is the calendar element's second box, under the toolbar, and none
+  of its classes survives the theme's hashing. The short-screen rule in
+  `calendar.css` sizes it as `#calendar > :last-child`, so a `footerToolbar`
+  would need that rule changed.
 
 - A bare-number `duration` on a recurring event silently produces
   `end === start`. Use the object form (`{ milliseconds: n }`).
