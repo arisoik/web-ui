@@ -121,6 +121,7 @@ App to host:
 | `requestAddCalendar` / `requestRenameCalendar` / `requestCalendarColorChange` | calendar CRUD, host owns validation and uniqueness |
 | `openShare` | ask the host to open its own share dialog for this calendar or event |
 | `openLink` | open `url`, an address in an entry's description - the frame's sandbox opens no windows, so the host does, http or https only and after asking |
+| `openMail` | open a draft with `subject` and `body` in the user's mail app, for "Email event" as text - the host writes the `mailto:` itself, with no recipient |
 | `saveShared` | write an entry someone shared back to *their* file, and re-snapshot what landed |
 | `deleteShared` | drop our snapshot of an entry someone shared; their file is untouched |
 | `saveLinked` | write the one file a secret link carries, when that link is writable |

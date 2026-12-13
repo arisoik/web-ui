@@ -499,7 +499,8 @@ module.exports = {
             requestRenameCalendar: function(data) { that.renameCalendarRequest(calendar, data.calendar, data.newName); },
             requestCalendarColorChange: function(data) { that.calendarColorChangeRequest(calendar, data.calendarName, data.newColor); },
             openShare: function(data) { that.openShareDialog(data); },
-            openLink: function(data) { that.openLinkRequest(data.url); }
+            openLink: function(data) { that.openLinkRequest(data.url); },
+            openMail: function(data) { that.openMailDraft(data.subject, data.body); }
         });
         // The `e.source` identity check is what actually gates this: only the
         // calendar frame's own window can be the source, whatever origin it
@@ -1457,6 +1458,15 @@ module.exports = {
             window.open(target.href, '_blank', 'noopener,noreferrer');
         };
         this.showConfirm = true;
+    },
+    // "Email event" as text, for the same reason: a draft in the user's mail app. The address is
+    // written here, with nobody to send it to, so all the frame decides is what the draft says.
+    // Followed in place, as the secret link dialog's is: Firefox leaves a tab opened for it empty.
+    openMailDraft: function(subject, body) {
+        let link = document.createElement('a');
+        link.href = 'mailto:?subject=' + encodeURIComponent(String(subject || ''))
+            + '&body=' + encodeURIComponent(String(body || ''));
+        link.click();
     },
     confirmDeleteCalendar: function(calendarName, deleteCalendarFunction, cancelFunction) {
 

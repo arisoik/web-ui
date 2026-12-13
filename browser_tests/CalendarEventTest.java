@@ -113,6 +113,24 @@ public class CalendarEventTest {
             if (! Boolean.FALSE.equals(d.script("return !!document.getElementById('confirm-header-id')")))
                 throw new AssertionError("Only http and https addresses should get as far as a question");
             System.out.println("  ok   a link in the description is opened by the host, after asking");
+
+            // "Email event" as text is a draft in the mail app, which is the host's to open as well.
+            // This account has no Email app, so the app asks what to send first.
+            d.script("window.__mail = [];"
+                    + "HTMLAnchorElement.prototype.click = function() { window.__mail.push(this.href); }; return 1;");
+            CalendarApp.openPopover(d, TITLE);
+            CalendarApp.inFrame(d, CalendarApp.click("popover-email") + "return 1;");
+            CalendarApp.waitInFrame(d, "the question of what to email",
+                    "document.getElementById('email-choice-modal-backdrop').classList.contains('open')", 10_000);
+            CalendarApp.inFrame(d, CalendarApp.click("email-choice-confirm") + "return 1;");
+            d.waitForScript("the host to open a draft", "window.__mail.length > 0", 10_000);
+            Object draft = d.script("let m = window.__mail.join('|');"
+                    + "return m.startsWith('mailto:?subject=' + encodeURIComponent(arguments[0]) + '&body=')"
+                    + "  && m.includes(encodeURIComponent(arguments[1])) && ! m.includes('|') ? 'draft' : m;",
+                    TITLE, WHERE);
+            if (! "draft".equals(draft))
+                throw new AssertionError("The host should open one draft, to nobody, with the entry's details: " + draft);
+            System.out.println("  ok   Email event as text opens a draft through the host");
             System.out.println("PASS");
         } finally {
             if (own != null)

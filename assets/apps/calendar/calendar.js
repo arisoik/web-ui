@@ -1213,13 +1213,13 @@ emailChoiceBackdrop.addEventListener('click', function (e) {
 // anywhere on a machine with a mail client registered for it, and on one
 // without, opening it produces nothing at all. So the details are copied
 // first and the user is told, then the mail app is offered the same text
-// for the machines where that does work.
+// for the machines where that does work. The host offers it: the sandbox
+// this frame runs in lets it open neither a window nor another app.
 function emailEventAsMailto(ev) {
     let body = emailEventBody(ev);
     copyText(ev.title + '\n' + body);
     showToast('Event details copied');
-    let url = 'mailto:?subject=' + encodeURIComponent(ev.title) + '&body=' + encodeURIComponent(body);
-    window.open(url, '_blank');
+    hostSend({ type: 'openMail', subject: ev.title, body: body });
 }
 
 // A file name from a calendar's or an entry's name, in any language: what is not a letter, a
