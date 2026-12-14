@@ -48,6 +48,14 @@ short. Every `:hover` rule sits behind `@media (hover: hover)` and a press
 flashes through `:active` instead - touch has no pointer to leave, so an
 unguarded hover stays lit until something else is tapped.
 
+On a screen at most 480px tall - a phone on its side, a short window - the bars
+and a grid do not fit at once. The view is then one screen tall, Month at least
+350px, and the main column scrolls the bars away above it. Every view but Month
+has a scroller of its own, which takes a drag first: the column scrolls from
+the bars, or once that scroller is at its end. Pull to refresh counts the
+column's scroll as it does theirs, and an entry's details and a day's "+N"
+list, which are placed on the page, close when the column scrolls.
+
 The rest of the chrome is opaque. Breezy's neutral surfaces are alpha
 overlays (2-20% black or white) and its faint foreground a pale grey, which
 read as washed out over this app's backgrounds; both are restated as solid

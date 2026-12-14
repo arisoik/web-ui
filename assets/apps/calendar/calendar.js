@@ -4007,6 +4007,16 @@ calendarListEl.addEventListener('scroll', function () {
     if (document.querySelector('.calendar-menu.open')) closeAllCalendarMenus();
 });
 
+// On a short screen the column around the calendar scrolls too: an entry goes
+// with it from beside its details, and a day from under its "+N" list. Both
+// are placed on the page, so both close. The list is FullCalendar's, named
+// by it, and its first button is the one that closes it.
+document.getElementById('main-column').addEventListener('scroll', function () {
+    if (popover.classList.contains('open')) hideEventPopover();
+    let more = document.querySelector('[id^="fc:"][id*=":popover-"] button');
+    if (more) more.click();
+}, { passive: true });
+
 renderCalendarList();
 
 // eventClick fires on both clicks of a double-click - the first click's

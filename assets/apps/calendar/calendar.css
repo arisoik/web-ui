@@ -1145,12 +1145,13 @@ body {
 }
 
 /* A screen too short for the bars and a grid at once, as a phone on its side
-   is: fitted to it, Week kept about 30px for its hours and Month laid its
-   weeks over each other. There the view - FullCalendar's second box, under
-   its toolbar (README, gotchas) - takes the height of the screen, Month what
-   six weeks need to keep a date clear of what is under it, and the column
-   scrolls the bars away above it. FullCalendar sizes both boxes itself, the
-   element's height inline and the view's flex with an !important utility. */
+   is: fitted to it, Week has about 30px for its hours and Month's weeks lie
+   over each other. So there the view - FullCalendar's second box, under its
+   toolbar (README, gotchas) - takes the height of the screen, less the 8px
+   #calendar pads under it; Month takes what six weeks need to keep a date
+   clear of what is under it; and the column scrolls the bars away above.
+   FullCalendar sizes both boxes itself, the element's height inline and the
+   view's flex with an !important utility. */
 @media (max-height: 480px) {
   #main-column {
     overflow-x: hidden;

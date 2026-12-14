@@ -2,11 +2,11 @@ import java.nio.file.*;
 import java.util.*;
 
 /** The calendar on a screen too short to hold its bars and a grid at once, as a phone on its side
- *  is. Fitted to that height, Week kept about 30px for its hours and Month laid its weeks over
- *  each other.
+ *  is. Fitted to that height, Week has about 30px for its hours and Month's weeks lie over each
+ *  other.
  *
- *  There the view takes the height of the screen, Month what its six weeks need, and the page
- *  scrolls the bars away above it.
+ *  So there the view takes the height of the screen, Month what its six weeks need, and the page
+ *  scrolls the bars away above it. A pull down then refreshes only from the top of the page.
  *
  *  Usage: java -cp ../server/Peergos.jar CalendarShortScreenTest.java [engine] [url]
  */
@@ -53,12 +53,13 @@ public class CalendarShortScreenTest {
         try (WebDriver d = Browsers.launch(Browsers.engine(engine), Temp.directory("peergos-calendar-short-"), headless)) {
             Fixtures.signUp(url, user, CalendarLiveShareTest.PASSWORD);
             CalendarLiveShareTest.signIn(d, url, user);
-            d.setWindowRect(900, 500);
+            d.setWindowRect(900, 400);
             CalendarApp.open(d);
 
             Map<String, Object> week = shown(d, "Week", "timeGridWeek");
             long screen = n(week, "screen");
-            if (screen >= 480)
+            // shorter than Month's six weeks, so that what keeps them apart below is their own rule
+            if (screen >= 350)
                 throw new IllegalStateException("The window should have left the calendar a short screen: " + week);
             // the view from the top of the screen to its foot, its day names included
             if (n(week, "top") < 0 || n(week, "names") < 0 || n(week, "bottom") > screen || n(week, "bottom") - n(week, "top") < screen - 16)
@@ -70,6 +71,22 @@ public class CalendarShortScreenTest {
             if (n(month, "week") < 45 || n(month, "bottom") - n(month, "top") < 350)
                 throw new AssertionError("A week of Month needs room for a date and what is under it: " + month);
             System.out.println("  ok   Month keeps its weeks tall enough to read: " + month);
+
+            // A drag down from the top of everything refreshes. With the page scrolled, as it is now,
+            // the same drag is the way back up to the bars. Touches the browser lets a script make.
+            String drag = GridSelectionTest.touchHelpers()
+                    + "const cell = document.querySelector('#calendar [role=\"gridcell\"][data-date]'), p = at(cell);"
+                    + "touch(cell, 'touchstart', p[0], p[1]); touch(cell, 'touchmove', p[0], p[1] + 100);"
+                    + "return ! document.getElementById('pull-hint').hidden;";
+            if (! Boolean.TRUE.equals(CalendarApp.inFrame(d, GridSelectionTest.canSynthesiseTouch()))) {
+                System.out.println("  note: no touch events in this browser, pull to refresh not tried");
+            } else {
+                if (! Boolean.FALSE.equals(CalendarApp.inFrame(d, drag)))
+                    throw new AssertionError("A drag down with the page scrolled should scroll it back, not offer a refresh");
+                if (! Boolean.TRUE.equals(CalendarApp.inFrame(d, "document.getElementById('main-column').scrollTop = 0;" + drag)))
+                    throw new AssertionError("A drag down from the top of the page should offer a refresh");
+                System.out.println("  ok   a pull refreshes from the top of the page only");
+            }
             System.out.println("PASS");
         } finally {
             if (own != null)
