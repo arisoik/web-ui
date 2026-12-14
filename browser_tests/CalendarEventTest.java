@@ -260,8 +260,14 @@ public class CalendarEventTest {
                     + "let line = title.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);"
                     + "let time = getComputedStyle(hour.querySelector('.pg-event-time')).display !== 'none';"
                     + "let fifty = block('Fifty minutes'), short = fifty.querySelector('.pg-event-title').clientHeight;"
-                    + "return line >= 17 && time && short >= 12 && fifty.classList.contains('pg-short') ? 'shown'"
-                    + "  : 'an hour ' + line + 'px' + (time ? '' : ' without its time') + ', fifty minutes ' + short + 'px';";
+                    // measured once the hour from 10 to 11 fills the grid's 10 to 11, as the grid is now, but for the
+                    // theme's insets: a block placed for a wider grid, or before the grid was measured, would pass
+                    + "let at = t => document.querySelector('#calendar [data-time=\"' + t + ':00:00\"]').getBoundingClientRect().top;"
+                    + "let box = hour.getBoundingClientRect();"
+                    + "let placed = box.top >= at(10) && box.bottom <= at(11) && at(11) - at(10) - box.height <= 10;"
+                    + "return placed && line >= 17 && time && short >= 12 && fifty.classList.contains('pg-short') ? 'shown'"
+                    + "  : 'an hour ' + line + 'px' + (time ? '' : ' without its time') + ', fifty minutes ' + short + 'px'"
+                    + "  + (placed ? '' : ', the hour drawn at ' + Math.round(box.top) + '..' + Math.round(box.bottom) + ' over ' + Math.round(at(10)) + '..' + Math.round(at(11)));";
             Object titles = weekTitles(d, blocks);
             if (! "shown".equals(titles))
                 throw new AssertionError("Week should show an hour's time and a line of its title, and a shorter entry's title: " + titles);
@@ -269,8 +275,6 @@ public class CalendarEventTest {
             String week = "document.querySelector('" + CalendarApp.FRAME + "')";
             d.script(week + ".style.maxWidth = '800px'; return 1;");
             CalendarApp.waitInFrame(d, "the frame to be 800px wide", "window.innerWidth === 800", 20_000);
-            // the wide Week's layout, there for a moment yet, would pass
-            WebDriver.sleep(1000);
             titles = weekTitles(d, blocks);
             d.script(week + ".style.maxWidth = ''; return 1;");
             if (! "shown".equals(titles))
