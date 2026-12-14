@@ -221,19 +221,21 @@ public class CalendarShortScreenTest {
             if (! before.equals(CalendarApp.inFrame(d, scrollTop)))
                 throw new AssertionError("Giving the keyboard back should leave the column where it was: "
                         + before + " -> " + CalendarApp.inFrame(d, scrollTop));
-            // once what had it has gone, as a search result does, it goes to the entry, or to its day's "+N"
-            // where Month has no room to draw the entry, as here
+            // once what had it can no longer take it, as a search result can't once the list closes, it goes to
+            // the entry, or to its day's "+N" where Month has no room to draw the entry, as here
             CalendarApp.inFrame(d, "document.getElementById('toolbar-add-button').focus({preventScroll: true}); " + chip + ".click(); return 1;");
             CalendarApp.waitInFrame(d, "the details of the month's last entry", open, 10_000);
+            if (! "hidden".equals(CalendarApp.inFrame(d, "return getComputedStyle(" + chip + ").visibility;")))
+                throw new IllegalStateException("A short Month should have no room to draw the month's last entry");
             CalendarApp.inFrame(d, "document.getElementById('toolbar-add-button').style.display = 'none'; return 1;");
             CalendarApp.inFrame(d, escape);
             CalendarApp.waitInFrame(d, "Escape to close the details", "!" + open, 10_000);
-            Object landed = CalendarApp.inFrame(d, "const a = document.activeElement, e = " + chip + ";"
-                    + " return a === e || (a.getAttribute('aria-haspopup') === 'dialog' && a.closest('[data-date]') === e.closest('[data-date]'))"
-                    + " ? 'entry' : a.outerHTML.slice(0, 120);");
+            Object landed = CalendarApp.inFrame(d, "const a = document.activeElement;"
+                    + " return a.getAttribute('aria-haspopup') === 'dialog' && a.closest('[data-date]') === " + chip + ".closest('[data-date]')"
+                    + " ? 'its +N' : a.outerHTML.slice(0, 120);");
             CalendarApp.inFrame(d, "document.getElementById('toolbar-add-button').style.display = ''; return 1;");
-            if (! "entry".equals(landed))
-                throw new AssertionError("Details whose opener has gone should give the keyboard to their entry or its day's \"+N\": " + landed);
+            if (! "its +N".equals(landed))
+                throw new AssertionError("Details whose opener has gone should give the keyboard to the \"+N\" of an entry Month can't draw: " + landed);
             System.out.println("  ok   details the app opens itself bring their entry into the column, take the keyboard and give it back, and stay as the on-screen keyboard goes");
 
             // A drag down from the top of everything refreshes. With the page scrolled, as it is now,

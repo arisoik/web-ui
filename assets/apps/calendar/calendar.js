@@ -1714,14 +1714,24 @@ function showEventPopover(ev, anchorEl) {
     }, 0);
 }
 
+// The "+N" a hidden entry is counted in: its day's, or where a day has more than one, the one level with it
+function moreLinkOf(entry) {
+    let day = entry.closest('[data-date]');
+    let links = day ? Array.from(day.querySelectorAll('[aria-haspopup="dialog"]')) : [];
+    let box = entry.getBoundingClientRect();
+    return links.find(function (link) {
+        let r = link.getBoundingClientRect();
+        return r.top < box.bottom && box.top < r.bottom;
+    }) || links[0];
+}
+
 function hideEventPopover() {
     let selected = document.querySelector('.fc-event-selected');
-    // The keyboard goes back to what had it. Once that has gone from sight - a search result as the
-    // search folds - it goes to the entry, or to its day's "+N" where Month has no room to draw it. On a
+    // The keyboard goes back to what had it. Once that can no longer take it - a search result once the
+    // list closes - it goes to the entry, or to the entry's "+N" where there is no room to draw it. On a
     // short screen it goes without scrolling the column from the entry.
     if (popover.contains(document.activeElement) && popoverOpener) {
-        let day = selected && selected.closest('[data-date]');
-        [popoverOpener, selected, day && day.querySelector('[aria-haspopup="dialog"]')].some(function (el) {
+        [popoverOpener, selected, selected && moreLinkOf(selected)].some(function (el) {
             if (el) el.focus({ preventScroll: SHORT_SCREEN.matches });
             return el && document.activeElement === el;
         });
