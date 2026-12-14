@@ -120,6 +120,7 @@
 
     <div
       id="dnd"
+      @pointerdown.capture="menuAtPress = viewMenu || viewPasteMenu"
       @drop="dndDrop($event)"
       @dragover.prevent
       @click="clearSelectionOnEmptySpace($event)"
@@ -161,7 +162,7 @@
             :shareKinds="shareKinds"
             @sortBy="setSortBy"
             @openMenu="openMenu"
-            @navigateDrive="navigateDrive"
+            @navigateDrive="openOrSelect"
             :dragstartFunc="dragStart"
             :dropFunc="drop"
           />
@@ -566,6 +567,9 @@ module.exports = {
 			// non-empty: openMenu borrows that list to say which file its actions apply to.
 			// Only a deliberate pick puts the drive in selection mode.
 			picking: false,
+			// Whether a file's menu, or a folder's paste menu, was open when the press now ending began:
+			// that press closed it, and a click that closes a menu does nothing else.
+			menuAtPress: false,
 			// path: [],
             searchPath: null,
 			currentDir: null,
@@ -641,6 +645,8 @@ module.exports = {
 			appChoiceOptions: [],
 			appChoiceConsumer: (index, remember) => { },
             showFolderProperties: false,
+            // what Properties shows, filled in while it counts
+            folder_properties: null,
             showFileDetails: false,
             showAppInstallation: false,
             showAppRunner: false,
@@ -1593,7 +1599,8 @@ module.exports = {
                 // file: the pdf viewer opens on nothing at all and says the document is empty.
                 let chosen = this.selectedFiles[0];
                 if (chosen != null && chosen.isWrapper)
-                    return chosen.getFile().thenApply(f => that.openInApp(args, app));
+                    return chosen.getFile().thenApply(f => that.openInApp(args, app))
+                        .exceptionally(t => that.standInFailed(chosen.getName(), t));
                 this.closeApps();
                 this.viewerFile = this.selectedFiles[0] || null;
                 if (app == "Gallery")
@@ -1735,7 +1742,18 @@ module.exports = {
 		failureText(throwable) {
 		    if (this.noteOffline(throwable))
 			return this.translate("DRIVE.OFFLINE");
-		    return this.uriDecode(throwable.getMessage());
+		    let message = throwable.getMessage();
+		    if (message != null) {
+			try {
+			    return this.uriDecode(message);
+			} catch (e) {
+			    return message; // not url encoded after all, as a bare % shows
+			}
+		    }
+		    // a lookup that found nothing has no message, and decoding none threw, inside the
+		    // very handler that was to say what went wrong
+		    return String(throwable).indexOf("NoSuchElementException") >= 0 ?
+			this.translate("DRIVE.NOT.FOUND") : String(throwable);
 		},
 
                 buildCapWrapper(cap, listedPath) {
@@ -1812,6 +1830,17 @@ module.exports = {
                         },
                         name: name,
                     }
+                },
+
+                /** A row still filling in is a stand-in, as made above, and acting on it needs its
+                 *  file, which it looks up by the path it was listed at. When that fails - offline,
+                 *  or the file was moved or deleted since the folder was listed - this says which and
+                 *  why; before, nothing was said and nothing happened. It also answers what fails in
+                 *  the step after, which nothing answered either. One toast a name, which goes by
+                 *  itself, so that a few rows gone can't stack up over a download's progress. */
+                standInFailed(name, throwable) {
+                    this.$toast.error(name + ": " + this.failureText(throwable), {id: "row-failed:" + name});
+                    return null;
                 },
 
                 setChildCount(byName, name, file) {
@@ -2056,13 +2085,23 @@ module.exports = {
                 return;
             this.closeMenu();
             let file = this.selectedFiles[0];
-            this.showSpinner = true;
+            let path = this.getPath;
             let that = this;
-            this.calculateTotalSize(file, this.getPath).thenApply(statistics => {
-                that.showSpinner = false;
-                that.showFolderProperties = true;
-                that.folder_properties = statistics;
-            });
+            // Open now and count in the background: on a big tree the count takes minutes, and
+            // it was done first, under a spinner nothing could close.
+            this.folder_properties = {folderName: file.getName(), fileCount: 0, folderCount: 0, actualSize: 0,
+                counted: false, failure: null, closed: false};
+            this.showFolderProperties = true;
+            let shown = this.folder_properties;
+            // a row still filling in is a stand-in, which has no folder to list
+            let ready = file.isWrapper ? file.getFile() : peergos.shared.util.Futures.of(file);
+            ready.thenCompose(folder => that.calculateTotalSize(folder, path, shown, () => shown.closed))
+                .thenApply(totals => {
+                    shown.counted = true;
+                }).exceptionally(throwable => {
+                    shown.failure = that.failureText(throwable);
+                    return null;
+                });
         },
         viewFileDetails() {
             if (this.selectedFiles.length != 1)
@@ -2118,6 +2157,11 @@ module.exports = {
                 } else {
                     that.reduceTotalSize(index + 1, path, files, updatedAccumTotalSize, stats, future);
                 }
+            }).exceptionally(throwable => {
+                that.showSpinner = false;
+                that.$toast.error(that.failureText(throwable), {timeout: false});
+                future.complete(false);
+                return null;
             });
         }
     },
@@ -2177,7 +2221,8 @@ module.exports = {
         // does, rather than asking a wrapper for children it does not have.
         let wrapped = files.filter(f => f.isWrapper);
         if (wrapped.length > 0)
-            return wrapped[0].getFile().thenApply(f => that.zipAndDownloadFolders(files));
+            return wrapped[0].getFile().thenApply(f => that.zipAndDownloadFolders(files))
+                .exceptionally(t => that.standInFailed(wrapped[0].getName(), t));
         this.showSpinner = true;
         let futureTotalSize = peergos.shared.util.Futures.incomplete();
         let path = this.getPath;
@@ -2222,6 +2267,10 @@ module.exports = {
                         }).exceptionally(function (throwable) {
                             that.$toast.error(that.failureText(throwable))
                         });
+                    } else if (! res) {
+                        // a folder couldn't be read, and the error says so: nothing will be zipped
+                        transfers.finish(progress.transfer);
+                        that.$toast.dismiss(progress.toastId);
                     }
                 });
             }
@@ -2237,13 +2286,19 @@ module.exports = {
             this.showToastError(this.translate("DRIVE.ZIP.ERROR"));
         }
     },
-	zipAndDownloadFolder() {
-            if (this.selectedFiles.length != 1)
+	// resolved: the folder, once a stand-in for it has been resolved
+	zipAndDownloadFolder(resolved) {
+            if (resolved == null && this.selectedFiles.length != 1)
                 return;
             this.closeMenu();
-            let file = this.selectedFiles[0];
-			this.showSpinner = true;
+            let file = resolved || this.selectedFiles[0];
 			let that = this;
+			// a row still filling in is a stand-in, which has no folder to list: resolve it and
+			// come back, as zipping a selection does
+			if (file.isWrapper)
+			    return file.getFile().thenApply(f => that.zipAndDownloadFolder(f))
+			        .exceptionally(throwable => that.$toast.error(file.getName() + ": " + that.failureText(throwable)));
+			this.showSpinner = true;
             this.calculateTotalSize(file, this.getPath).thenApply(statistics => {
                 that.showSpinner = false;
                 if (statistics.fileCount == 0) {
@@ -2292,6 +2347,7 @@ module.exports = {
                     );
                 }
             }).exceptionally(function (throwable) {
+                that.showSpinner = false;
                 that.$toast.error(that.failureText(throwable))
             });
 		},
@@ -2306,26 +2362,14 @@ module.exports = {
             this.showConfirm = true;
         },
 		collectFilesToZip(prefix, file, path, accumulator, future) {
-			let that = this;
-			file.getChildren(this.context.crypto.hasher, this.context.network).thenApply(function (children) {
-				let arr = children.toArray();
-				for (var i = 0; i < arr.length; i++) {
-					let child = arr[i];
-					let childProps = child.getFileProperties();
-					if (childProps.isDirectory) {
-						let newPath = path + "/" + childProps.name;
-						accumulator.directoryMap.set(newPath, '');
-						that.collectFilesToZip(prefix, child, newPath, accumulator, future);
-					} else {
-					    let relativePath = path.substring(prefix.length);
-						accumulator.files.push({path: relativePath, file: child});
-					}
-				}
-				accumulator.directoryMap.delete(path)
-				if (accumulator.directoryMap.size == 0) {
-					future.complete(accumulator);
-				}
-			});
+			this.walkTree(file, path, (child, childPath, folderPath) => {
+				if (! child.getFileProperties().isDirectory)
+					accumulator.files.push({path: folderPath.substring(prefix.length), file: child});
+			}).thenApply(done => future.complete(accumulator))
+				.exceptionally(throwable => {
+					future.completeExceptionally(throwable);
+					return null;
+				});
 		},
 		// intoFolder names a folder in this directory to upload into, when the
 		// files were dropped onto it rather than onto empty space
@@ -2358,7 +2402,14 @@ module.exports = {
 				this.uploadIntoArchive(evt.dataTransfer.files);
 			}
 		},
-		getEntries(items, itemIndex, that, allFiles, intoFolder) {
+		getEntries(items, itemIndex, that, allFiles, intoFolder, unreadable) {
+			unreadable = unreadable || [];
+			// An entry the browser can't read, such as a folder it may not list or a file gone since
+			// the drop, is left out and said so, as a picked file is, rather than the drop doing nothing.
+			let leaveOut = function (entry) {
+				unreadable.push(entry.fullPath.substring(1) + (entry.isDirectory ? "/" : ""));
+				that.getEntries(items, ++itemIndex, that, allFiles, intoFolder, unreadable);
+			};
 			if (itemIndex < items.length) {
 				let item = items[itemIndex];
 				if (item.isDirectory) {
@@ -2371,9 +2422,9 @@ module.exports = {
 								}
 								doBatch();
 							} else {
-								that.getEntries(items, ++itemIndex, that, allFiles, intoFolder);
+								that.getEntries(items, ++itemIndex, that, allFiles, intoFolder, unreadable);
 							}
-						});
+						}, function () { leaveOut(item); });
 					};
 					doBatch();
 				} else {
@@ -2383,13 +2434,19 @@ module.exports = {
                                 + that.extractDirectory(item);
                             allFiles.push(fileEntry);
                         }
-                        that.getEntries(items, ++itemIndex, that, allFiles, intoFolder);
-                    });
+                        that.getEntries(items, ++itemIndex, that, allFiles, intoFolder, unreadable);
+                    }, function () { leaveOut(item); });
 				}
-			} else if (this.archive != null) {
-				this.uploadIntoArchive(allFiles);
 			} else {
-				this.processFileUpload(allFiles);
+				if (unreadable.length > 0) {
+					let names = unreadable.slice(0, 5).join(", ") + (unreadable.length > 5 ? " +" + (unreadable.length - 5) : "");
+					this.$toast.error(this.translate("DRIVE.UPLOAD.UNREADABLE").replace("$NAMES", names), {timeout: false});
+				}
+				if (this.archive != null) {
+					this.uploadIntoArchive(allFiles);
+				} else {
+					this.processFileUpload(allFiles);
+				}
 			}
 		},
         extractDirectory(file) {
@@ -2521,6 +2578,7 @@ module.exports = {
                             name:name,
                             current: 0,
                             total: files.length,
+                            started: 0,
                             startTime: Date.now(),
                         };
                         let transfer = transfers.start(name, 'upload');
@@ -2555,7 +2613,8 @@ module.exports = {
                                         done: uploadParams.progress.done,
                                         max: uploadParams.progress.max,
                                         current: uploadParams.progress.current,
-                                        total: uploadParams.progress.total
+                                        total: uploadParams.progress.total,
+                                        started: uploadParams.progress.started
                                     }
                                 }
                             });
@@ -2771,6 +2830,9 @@ module.exports = {
                 future.complete(true);
             } else {
                 this.uploadFile(files[index], uploadParams, previousDirectoryHolder).exceptionally(t => {
+                    // cancelled while it was being read, which is no fault of the file's
+                    if (transfers.isCancelled(uploadParams.transfer))
+                        return false;
                     // A file that could not be prepared, most often because it can no longer be read
                     // (gone, moved or locked since it was picked), is left out and said so, in one
                     // message per upload, rather than stopping the whole upload unseen.
@@ -2831,11 +2893,17 @@ module.exports = {
                 done:0,
                 max:file.size * 2,
                 finished:false,
-                lastUpdate: false
+                lastUpdate: false,
+                counted: false
             };
             let thumbnailOffset = 20 * 1024;
             let updateProgressBar = function(len){
                 let firstUpdate = updater.done == 0;
+                // its share of the batch's max, as processFileUpload counted it, is the bar's to fill now
+                if (!updater.counted) {
+                    updater.counted = true;
+                    uploadParams.progress.started += (file.size + (4096 - (file.size % 4096))) * 2;
+                }
                 updater.done += (len.value_0 * 2);
                 uploadParams.progress.done += (len.value_0 * 2);
                 if (!updater.finished && updater.done >= (updater.max + thumbnailOffset)) {
@@ -2847,13 +2915,18 @@ module.exports = {
                 let uploadingMsg = that.translate("DRIVE.UPLOAD.TITLE.UPLOADING");
                 var process = updater.done > (updater.max /2) ? uploadingMsg : encryptingMsg;
                 let title = '[' + uploadParams.progress.current + '/' + uploadParams.progress.total + '] ' + process;
+                // whatever draws the toast next shows these, so a file through on its first report counts
+                // too. A report of nothing, which a file already through gets as its blocks are committed,
+                // even after the last word, has nothing to add.
+                if (len.value_0 > 0) {
+                    uploadParams.lastTitle = title;
+                    uploadParams.lastSubtitle = that.formatTitle(file.name);
+                }
                 if (!firstUpdate && !updater.lastUpdate) {
                     if (updater.finished) {
                         updater.lastUpdate = true;
                     }
                     const stats = helpers.formatTransferStats(uploadParams.progress.done, uploadParams.progress.max, uploadParams.progress.startTime);
-                    uploadParams.lastTitle = title;
-                    uploadParams.lastSubtitle = that.formatTitle(file.name);
                     that.addUploadProgressMessage(uploadParams, title, that.formatTitle(file.name), stats, file.directory, false);
                 }
             };
@@ -2878,7 +2951,9 @@ module.exports = {
                             jsModifiedDate.getUTCDate(), jsModifiedDate.getUTCHours(),
                             jsModifiedDate.getUTCMinutes(), jsModifiedDate.getUTCSeconds(), jsModifiedDate.getMilliseconds());
             let fileModifiedDateTime = peergos.client.JsUtil.fromUtcMillis(utcJsModifiedDate);
-            peergos.shared.user.fs.HashTree.buildParallel(x => new peergos.shared.user.fs.BrowserFileReader(new browserio.JSFileReader(file)), (file.size - (file.size % Math.pow(2, 32))) / Math.pow(2, 32),
+            // once the upload is cancelled the rest of the file is not read for its hash
+            let isCancelled = () => transfers.isCancelled(uploadParams.transfer);
+            peergos.shared.user.fs.HashTree.buildParallel(x => new peergos.shared.user.fs.BrowserFileReader(new browserio.JSFileReader(file, isCancelled)), (file.size - (file.size % Math.pow(2, 32))) / Math.pow(2, 32),
             file.size, peergos.shared.user.fs.FileProperties.chunkSizeForNewFiles(), that.context.crypto.hasher, 8).thenCompose(function(hashtree) {
 
                 return java_reader.reset().thenApply(function(resetReader) {
@@ -2894,22 +2969,33 @@ module.exports = {
 		},
         addUploadProgressMessage: function(uploadParams, title, subtitle, stats, directory, finalCall) {
             let that = this;
+            // the refresh shows the last word too, rather than bring back the last file's title
+            if (finalCall && uploadParams.lastTitle != null) {
+                uploadParams.lastTitle = title;
+                uploadParams.lastSubtitle = subtitle;
+            }
             function update(message, conversationId) {
                 let future = peergos.shared.util.Futures.incomplete();
                 setTimeout( () => {
+                    // An upload's updates wait their turn behind each other, and by then the title
+                    // one was queued with is old, beside a percentage read now. So it shows the
+                    // latest, as the once-a-second refresh does. A move or copy keeps its own.
+                    let latest = !finalCall && uploadParams.lastTitle != null;
                     that.$toast.update(uploadParams.name,
                     {content:
                         {
                             component: ProgressBar,
                             props:  {
-                            title: title,
-                            subtitle: subtitle,
-                            stats: stats,
+                            title: latest ? uploadParams.lastTitle : title,
+                            subtitle: latest ? uploadParams.lastSubtitle : subtitle,
+                            stats: latest ? helpers.formatTransferStats(uploadParams.progress.done,
+                                uploadParams.progress.max, uploadParams.progress.startTime) : stats,
                             kind: 'upload',
                             done: uploadParams.progress.done,
                             max: uploadParams.progress.max,
                             current: uploadParams.progress.current,
-                            total: uploadParams.progress.total
+                            total: uploadParams.progress.total,
+                            started: uploadParams.progress.started
                             },
                         }
                     });
@@ -3145,6 +3231,12 @@ module.exports = {
                             that.reduceSizeCalculation(index + 1, path, fileTreeNodes, updatedAccumApparentSize, sizeFuture);
                         }
                     }
+                }).exceptionally(throwable => {
+                    // the space they need couldn't be counted, so nothing is copied
+                    that.showSpinner = false;
+                    that.$toast.error(that.failureText(throwable), {timeout:false});
+                    sizeFuture.complete(false);
+                    return null;
                 });
             }
         },
@@ -3391,6 +3483,11 @@ module.exports = {
                                         that.showSpinner = false;
                                     });
                             }
+                        }).exceptionally(throwable => {
+                            // the space it needs couldn't be counted, so nothing was copied
+                            that.showSpinner = false;
+                            that.$toast.error(that.failureText(throwable), {timeout:false, id: 'upload'});
+                            return null;
                         });
                         this.clipboard.op = null;
                     }
@@ -3494,7 +3591,7 @@ module.exports = {
 				that.allowReadWriteSharing = true;
 				that.allowCreateSecretLink = true;
 				that.showShare = true;
-			}));
+			})).exceptionally(t => that.standInFailed(filename, t));
 		},
 		closeShare() {
 			this.showShare = false;
@@ -3550,7 +3647,10 @@ module.exports = {
 				path = path.substring(1);
 
 			// this.path = path ? path.split('/') : [];
-		        let pathArr = path.length > 0 ? path.split('/') : []
+			// without empty names, as every other setter of the path: one given with a trailing
+			// slash left an empty last name, and the rows listed for it looked their files up
+			// under a path with an extra slash, which finds nothing
+		        let pathArr = path.split('/').filter(n => n.length > 0)
                         this.$store.commit('SET_PATH', pathArr)
 
 			this.showSpinner = true;
@@ -3567,6 +3667,11 @@ module.exports = {
                        that.downloadFile(fullfile).thenApply(res => {
                         setTimeout(() => that.reduceDownload(index + 1, files, future), 10);//browser download may fail on tiny files if timeout not used
                     });
+                   }).exceptionally(t => {
+                       // say which, and go on with the rest
+                       that.standInFailed(file.getName(), t);
+                       setTimeout(() => that.reduceDownload(index + 1, files, future), 10);
+                       return null;
                    });
                 else
                     that.downloadFile(file).thenApply(res => {
@@ -3700,7 +3805,8 @@ module.exports = {
 
             if (file.isWrapper) {
                 let path = this.getPath;
-                return file.getFile().thenApply(f => that.resumeOpen(filename, path, writable, waited));
+                return file.getFile().thenApply(f => that.resumeOpen(filename, path, writable, waited))
+                    .exceptionally(t => that.standInFailed(filename, t));
             }
 
             var app = this.getApp(file, this.getPath, writable);
@@ -3813,7 +3919,8 @@ module.exports = {
 				var that = this;
 				this.confirmDownload(file, () => {
                                     if (file.isWrapper)
-                                        file.getFile().thenApply(fullfile => {that.downloadFile(fullfile);});
+                                        file.getFile().thenApply(fullfile => {that.downloadFile(fullfile);})
+                                            .exceptionally(t => that.standInFailed(file.getName(), t));
                                     else
                                         that.downloadFile(file);
                                 });
@@ -3821,22 +3928,35 @@ module.exports = {
 		},
 
 		// While files are being picked a click adds to the pick rather than opening, on either
-		// platform - the whole tile, so there is no corner of it that means something else. A
-		// phone gets into that state by pressing and holding; a desktop has the circle and the
-		// menu's Select. With nothing being picked, a click opens.
+		// platform - the whole tile, or a name in the list, so no part of it means something else.
+		// A phone gets into that state by pressing and holding; a desktop has the circle and the
+		// menu's Select. With nothing being picked, a click opens - unless it closed a file's menu,
+		// which the press it began with does, a bottom sheet on a phone with nothing else to tap.
 		openOrSelect(file, event) {
+			if (this.menuAtPress)
+				return;
 			if (this.picking)
 				this.toggleSelection(file, event != null && event.shiftKey);
 			else
-				this.navigateDrive(file);
+				this.navigateDrive(file, event);
 		},
 
-		navigateDrive(file) {
+		navigateDrive(file, event) {
 			this.closeMenu();
             // console.log(file, 'navigateDrive' )
+			let touch = this.isTouch(event);
+			// a quick second tap - which UI Events counts as detail 2, where the browser counts taps -
+			// is one open, not two
+			if (touch && event != null && event.detail > 1)
+				return;
 			if (file.isDirectory() || this.isArchiveFile(file.getFileProperties())) {
 				// a zip is browsed into, like a directory, rather than opened
 				this.navigateToSubdir(file.getFileProperties().name);
+			} else if (touch) {
+				// A finger opens a file with one tap, as the file apps on phones and tablets do, and
+				// as it opens a folder: press and hold is what picks.
+				this.selectedFiles = [file];
+				this.openFile();
 			} else {
 			    let newClickedFilename = file.getFileProperties().name;
 			    let existingClickedFilename = this.clickedFilename;
@@ -3853,6 +3973,27 @@ module.exports = {
                     this.clicks = 0;
                 }
 			}
+			if (touch)
+				this.ignoreSecondClick();
+		},
+		// The second click of a double click or tap lands on whatever the first one opened in its
+		// place - a viewer's controls, the rows of the choice of app or the mask that closes it - and
+		// is not meant for it. That is the drive's own views: a click inside an app's or a viewer's
+		// frame is the frame's, and never reaches this window.
+		ignoreSecondClick() {
+			window.addEventListener("click", e => {
+				if (e.detail > 1) {
+					e.stopPropagation();
+					e.preventDefault();
+				}
+			}, {capture: true, once: true});
+		},
+		// Whether a click came from a finger, or a pen, which taps as a finger does: the click says so
+		// itself where the browser makes it a PointerEvent, and otherwise the screen's main pointer does.
+		isTouch(event) {
+			if (event != null && event.pointerType)
+				return event.pointerType != "mouse";
+			return window.matchMedia != null && window.matchMedia("(pointer: coarse)").matches;
 		},
 		navigateToSubdir(name) {
 			this.changePath(this.getPath + name);
@@ -4245,7 +4386,7 @@ module.exports = {
 		    let standIn = selected.find(f => f.isWrapper);
 		    if (standIn != null) {
 		        standIn.getFile().thenApply(file => that.deleteSelection(selected.map(f => f === standIn ? file : f)))
-		            .exceptionally(t => that.deleteFailed(t));
+		            .exceptionally(t => that.deleteFailed(t, standIn.getName()));
 		        return;
 		    }
 		    let parent = this.currentDir;
@@ -4261,9 +4402,15 @@ module.exports = {
 		    }).exceptionally(t => that.deleteFailed(t));
 		},
 
-		deleteFailed(throwable) {
+		// name: the row it failed on, when that's known
+		deleteFailed(throwable, name) {
 		    this.errorTitle = this.translate("DRIVE.DELETE.ERROR");
-		    this.errorBody = throwable.getMessage();
+		    // A stand-in whose file has gone fails with no message, which the dialog showed as
+		    // "Unknown error". The dialog decodes what it's given, so what doesn't come from the
+		    // exception is encoded for it: a name may hold a % or a +.
+		    let message = throwable.getMessage();
+		    this.errorBody = message != null ? message :
+			encodeURIComponent((name != null ? name + ": " : "") + this.failureText(throwable));
 		    this.showError = true;
 		    this.showSpinner = false;
 		},
@@ -4304,7 +4451,8 @@ module.exports = {
 			}
 			if (file.isWrapper) {
 				// a stand-in from a listing still filling in: the delete needs the file itself
-				file.getFile().thenApply(real => this.deleteOne(real, parent, context));
+				file.getFile().thenApply(real => this.deleteOne(real, parent, context))
+					.exceptionally(t => this.standInFailed(file.getName(), t));
 				return;
 			}
 			let name = file.getFileProperties().name;

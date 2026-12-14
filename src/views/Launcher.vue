@@ -52,7 +52,8 @@
                 :sandboxAppName="sandboxAppName"
                 :currentFile="currentFile"
                 :currentPath="currentPath"
-                :htmlAnchor="htmlAnchor">
+                :htmlAnchor="htmlAnchor"
+                :openedAt="openedAt">
             </AppSandbox>
             <Confirm
                     v-if="showConfirm"
@@ -62,6 +63,14 @@
                     :consumer_cancel_func="confirm_consumer_cancel_func"
                     :consumer_func="confirm_consumer_func">
             </Confirm>
+            <Choice
+                v-if="showChoice"
+                v-on:hide-choice="showChoice = false"
+                :choice_message='choice_message'
+                :choice_body="choice_body"
+                :choice_consumer_func="choice_consumer_func"
+                :choice_options="choice_options">
+            </Choice>
             <AppDetails
                 v-if="showAppDetails"
                 v-on:hide-app-details="closeAppDetails"
@@ -84,11 +93,14 @@
             </ul>
             <div>
                 <div class="launcher-bar">
-                    <button type="button" class="pg-btn pg-btn--primary" @click="navigateToRecommendedApps()">
-                        <svg viewBox="0 0 1792 1792" xmlns="http://www.w3.org/2000/svg"><path d="M1728 1098q0 81-44.5 135t-123.5 54q-41 0-77.5-17.5t-59-38-56.5-38-71-17.5q-110 0-110 124 0 39 16 115t15 115v5q-22 0-33 1-34 3-97.5 11.5t-115.5 13.5-98 5q-61 0-103-26.5t-42-83.5q0-37 17.5-71t38-56.5 38-59 17.5-77.5q0-79-54-123.5t-135-44.5q-84 0-143 45.5t-59 127.5q0 43 15 83t33.5 64.5 33.5 53 15 50.5q0 45-46 89-37 35-117 35-95 0-245-24-9-2-27.5-4t-27.5-4l-13-2q-1 0-3-1-2 0-2-1v-1024q2 1 17.5 3.5t34 5 21.5 3.5q150 24 245 24 80 0 117-35 46-44 46-89 0-22-15-50.5t-33.5-53-33.5-64.5-15-83q0-82 59-127.5t144-45.5q80 0 134 44.5t54 123.5q0 41-17.5 77.5t-38 59-38 56.5-17.5 71q0 57 42 83.5t103 26.5q64 0 180-15t163-17v2q-1 2-3.5 17.5t-5 34-3.5 21.5q-24 150-24 245 0 80 35 117 44 46 89 46 22 0 50.5-15t53-33.5 64.5-33.5 83-15q82 0 127.5 59t45.5 143z"/></svg>
+                    <!-- a wait for Custom Apps shows in its own button: the rest of the launcher stays as it is, to be used meanwhile -->
+                    <button type="button" class="pg-btn pg-btn--primary" :aria-busy="customAppsBusy ? 'true' : null" @click="navigateToRecommendedApps()">
+                        <span v-if="customAppsBusy" class="launcher-bar__spinner" aria-hidden="true"></span>
+                        <svg v-else viewBox="0 0 1792 1792" xmlns="http://www.w3.org/2000/svg"><path d="M1728 1098q0 81-44.5 135t-123.5 54q-41 0-77.5-17.5t-59-38-56.5-38-71-17.5q-110 0-110 124 0 39 16 115t15 115v5q-22 0-33 1-34 3-97.5 11.5t-115.5 13.5-98 5q-61 0-103-26.5t-42-83.5q0-37 17.5-71t38-56.5 38-59 17.5-77.5q0-79-54-123.5t-135-44.5q-84 0-143 45.5t-59 127.5q0 43 15 83t33.5 64.5 33.5 53 15 50.5q0 45-46 89-37 35-117 35-95 0-245-24-9-2-27.5-4t-27.5-4l-13-2q-1 0-3-1-2 0-2-1v-1024q2 1 17.5 3.5t34 5 21.5 3.5q150 24 245 24 80 0 117-35 46-44 46-89 0-22-15-50.5t-33.5-53-33.5-64.5-15-83q0-82 59-127.5t144-45.5q80 0 134 44.5t54 123.5q0 41-17.5 77.5t-38 59-38 56.5-17.5 71q0 57 42 83.5t103 26.5q64 0 180-15t163-17v2q-1 2-3.5 17.5t-5 34-3.5 21.5q-24 150-24 245 0 80 35 117 44 46 89 46 22 0 50.5-15t53-33.5 64.5-33.5 83-15q82 0 127.5 59t45.5 143z"/></svg>
                         {{ translate("LAUNCHER.CUSTOM") }}
                         </button>
                     <button type="button" class="pg-btn" @click="checkForAppUpdates()">{{ translate("LAUNCHER.UPDATE") }}</button>
+                    <button type="button" class="pg-btn" @click="browseAppData()">{{ translate("LAUNCHER.APP.DATA.BROWSE") }}</button>
                     <span class="launcher-bar__message">{{updateMessage}}</span>
                 </div>
                 <section v-if="appsList.length ==0" class="pg-empty">
@@ -168,6 +180,7 @@ const AppHeader = require("../components/AppHeader.vue");
 const AppDetails = require("../components/sandbox/AppDetails.vue");
 const AppGrid = require("../components/app-grid/AppGrid.vue");
 const AppSandbox = require("../components/sandbox/AppSandbox.vue");
+const Choice = require("../components/choice/Choice.vue");
 const Confirm = require("../components/confirm/Confirm.vue");
 const FilePicker = require('../components/picker/FilePicker.vue');
 const FolderPicker = require('../components/picker/FolderPicker.vue');
@@ -194,6 +207,7 @@ module.exports = {
 		AppDetails,
 		AppGrid,
 		AppSandbox,
+		Choice,
 		Confirm,
 		FilePicker,
 		FolderPicker,
@@ -212,6 +226,14 @@ module.exports = {
                 {key: "created", cls: "shortcut-table__date", label: "DRIVE.CREATED"},
             ],
             showSpinner: false,
+            // when Custom Apps was asked for, as the wait for it is timed from then
+            openedAt: null,
+            // its page is being looked up, and the button says so once that has taken 400 ms
+            customAppsLookup: false,
+            customAppsBusy: false,
+            customAppsBusyTimer: null,
+            // left for another view: a lookup answered after that is for no one
+            closed: false,
             startRetry: false,
             spinnerMessage: '',
             launcherApp: null,
@@ -221,6 +243,11 @@ module.exports = {
             appsList: [],
             appsSortBy: "name",
             appsNormalSortOrder: true,
+            showChoice: false,
+            choice_message: '',
+            choice_body: '',
+            choice_consumer_func: () => {},
+            choice_options: [],
             showConfirm: false,
             confirm_message: "",
             confirm_body: "",
@@ -274,6 +301,9 @@ module.exports = {
             isTemplateApp: false,
             currentApp: null,
             replace_showApplyAll: false,
+            // the app a link asks for, until the installed apps are known
+            requestedApp: null,
+            appsListed: false,
         }
     },
     props: [],
@@ -375,7 +405,16 @@ module.exports = {
     },
     created: function() {
         this.messenger = new peergos.shared.messaging.Messenger(this.context);
+        this.requestedApp = this.appToLaunch(this.getPropsFromUrl());
         this.startLauncher();
+    },
+    mounted: function() {
+        window.addEventListener('hashchange', this.onHashChange);
+    },
+    beforeUnmount: function() {
+        this.closed = true;
+        clearTimeout(this.customAppsBusyTimer);
+        window.removeEventListener('hashchange', this.onHashChange);
     },
     methods: {
         /** The launcher's folder, then its apps. If it cannot be read (offline, say) the spinner
@@ -550,7 +589,53 @@ module.exports = {
                 that.appsList = installedApps;
                 that.loadAppIcons();
                 that.showSpinner = false;
+                that.appsListed = true;
+                that.launchRequestedApp();
             }
+        },
+        /** The name of the installed app a link asks for, as a shortcut on Android's home screen
+         *  makes: {"app":"Launcher","args":{"launch":name}}. Only a name an app can have: any
+         *  link can say anything, and this one is shown back. */
+        appToLaunch: function(props) {
+            let args = props == null || props.app !== "Launcher" ? null : props.args;
+            let name = args == null ? null : args.launch;
+            return typeof name === "string" && /^[A-Za-z0-9][A-Za-z0-9_!-]{0,127}$/.test(name) ? name : null;
+        },
+        /** Opens it as a tap on it in the grid does, once the installed apps are known */
+        launchRequestedApp: function() {
+            let name = this.requestedApp;
+            // a view left before its apps were known leaves it to the next one
+            if (name == null || ! this.appsListed || this.closed)
+                return;
+            this.requestedApp = null;
+            // In place of the link, so a reload doesn't open the app again, and going back
+            // doesn't follow the link again: back leaves, as from the view it was followed from.
+            this.updateHistory("Launcher", this.context.username, {filename: ""}, false, true);
+            let app = this.appsList.find(a => a.name === name);
+            if (app == null || ! app.launchable) {
+                this.$toast.error(this.translate("LAUNCHER.APP.MISSING").replace("$NAME", name));
+                return;
+            }
+            if (this.showAppSandbox && this.sandboxAppName === name)
+                return;
+            let that = this;
+            // what was open in its place is closed first, so the new one starts afresh, and a
+            // picker asked for by another app can't open a file in this one
+            this.showAppSandbox = false;
+            this.showNewFilePicker = false;
+            this.showFilePicker = false;
+            this.showFolderPicker = false;
+            this.openedAt = null;
+            this.$nextTick(() => that.launchAppFromUI(app));
+        },
+        // A shortcut tapped while the launcher is already open: the view stays, so nothing
+        // else would read it.
+        onHashChange: function() {
+            let name = this.appToLaunch(this.getPropsFromUrl());
+            if (name == null)
+                return;
+            this.requestedApp = name;
+            this.launchRequestedApp();
         },
         appInstallSuccess(appName) {
             let appIndex = this.appsList.findIndex(v => v.name === appName);
@@ -812,15 +897,44 @@ module.exports = {
                 return false;
             }
         },
+        // The page is looked up before its viewer opens, which the first time can take a while: the
+        // wait is timed from the click, and the viewer keeps the spinner up until the page is in.
         navigateToRecommendedApps: function() {
             let that = this;
             let path = "/peergos/recommended-apps/";
-            that.findFile(path + "index.html").thenApply(file => {
-                if (file != null) {
-                    that.launchApp('$$app-gallery$$', file, path);
-                }
+            // a second click while it is looked up would open it twice
+            if (this.customAppsLookup)
+                return;
+            this.customAppsLookup = true;
+            this.openedAt = Date.now();
+            this.customAppsBusyTimer = setTimeout(() => that.customAppsBusy = true, 400);
+            let looked = () => {
+                clearTimeout(that.customAppsBusyTimer);
+                that.customAppsBusy = false;
+                that.customAppsLookup = false;
+            };
+            this.context.getByPath(path + "index.html").thenApply(fileOpt => {
+                // an answer at all means an earlier failure's reason has gone, wherever the user is now
+                that.$toast.dismiss('custom-apps');
+                if (that.closed)
+                    return;
+                looked();
+                if (fileOpt.ref != null)
+                    that.launchApp('$$app-gallery$$', fileOpt.get(), path);
+                else
+                    that.openedAt = null;
+            }).exceptionally(t => {
+                // the app still learns it is offline once the user has left the launcher
+                let offline = that.noteOffline(t);
+                if (that.closed)
+                    return null;
+                looked();
+                that.openedAt = null;
+                // one toast however often it is tried, as the launcher's own start does
+                that.$toast.error(offline ? that.translate('APP.OFFLINE') : that.uriDecode(t.getMessage ? t.getMessage() : '' + t),
+                    {timeout: false, id: 'custom-apps'});
+                return null;
             });
-
         },
         loadAppIcons: function() {
             let that = this;
@@ -884,6 +998,7 @@ module.exports = {
         },
         closeAppSandbox() {
             this.showAppSandbox = false;
+            this.openedAt = null;
             this.setShortcutList(new Map(this.shortcuts.shortcutsMap));
             this.loadInstalledApps();
         },
@@ -901,39 +1016,29 @@ module.exports = {
             this.currentAppPropertiesFile = null;
             this.showAppDetails = false;
         },
-        confirmRemoveApp(appName, replaceFunction, cancelFunction) {
-            this.confirm_message = this.translate("LAUNCHER.APP.REMOVE") + ': ' + appName;
-            this.confirm_body = this.translate("LAUNCHER.APP.REMOVE.CONFIRM");
-            this.confirm_consumer_cancel_func = cancelFunction;
-            this.confirm_consumer_func = replaceFunction;
-            this.showConfirm = true;
+        browseAppData() {
+            this.openFileOrDir("Drive", "/" + this.context.username + "/.apps", {filename:""});
         },
         removeApp: function(app) {
-            let that = this;
             if (app.name == 'htmlviewer') {
                 this.showErrorMessage('Unable to remove HTML Viewer');
-            } else {
-                this.confirmRemoveApp(app.displayName,
-                    () => {
-                        that.showConfirm = false;
-                        that.deleteApp(app);
-                    },
-                    () => {
-                        that.showConfirm = false;
-                        that.showSpinner = false;
-                    }
-                );
+                return;
             }
+            let that = this;
+            this.choice_message = this.translate("LAUNCHER.APP.REMOVE") + ': ' + app.displayName;
+            this.choice_body = this.translate("LAUNCHER.APP.REMOVE.DATA");
+            this.choice_options = [this.translate("LAUNCHER.APP.REMOVE.KEEP.DATA"), this.translate("LAUNCHER.APP.REMOVE.DELETE.DATA")];
+            this.choice_consumer_func = (index) => that.deleteApp(app, index == 1);
+            this.showChoice = true;
         },
-        deleteApp(app) {
+        deleteApp(app, deleteData) {
             let that = this;
             this.showSpinner = true;
             if (app.template.length > 0) {
-                let that = this;
                 let messenger = new peergos.shared.messaging.Messenger(this.context);
                 messenger.getChat(app.chatId).thenApply(function(controller) {
                     messenger.deleteChat(controller).thenApply(res => {
-                        that.processAppDelete(app);
+                        that.processAppDelete(app, deleteData);
                     }).exceptionally(function(throwable) {
                         console.log(throwable);
                         that.showErrorMessage('Error deleting template App: ' + app.name);
@@ -941,39 +1046,62 @@ module.exports = {
                     });
                 });
             } else {
-                this.processAppDelete(app);
+                this.processAppDelete(app, deleteData);
             }
         },
-        processAppDelete(app) {
+        processAppDelete(app, deleteData) {
             let that = this;
-            let appDirName = app.name;
-            this.context.getByPath("/" + this.context.username + "/.apps").thenApply(appDirOpt => {
-                if (appDirOpt.ref != null) {
-                    appDirOpt.ref.getChild(appDirName, that.context.crypto.hasher, that.context.network).thenApply(appToDeleteOpt => {
-                        if (appToDeleteOpt.ref != null) {
-                            that.deleteAppFolder(app, appToDeleteOpt.ref, appDirOpt.ref);
-                        }
-                    });
+            let appDirPath = "/" + this.context.username + "/.apps/" + app.name;
+            this.context.getByPath(appDirPath).thenApply(appDirOpt => {
+                if (appDirOpt.ref == null) {
+                    that.appRemoved(app);
+                    return;
                 }
+                let appDir = appDirOpt.ref;
+                appDir.getChildren(that.context.crypto.hasher, that.context.network).thenApply(children => {
+                    let arr = children.toArray();
+                    let hasData = arr.some(f => f.getName() == "data");
+                    if (deleteData || !hasData) {
+                        that.context.getByPath("/" + that.context.username + "/.apps").thenApply(appsDirOpt => {
+                            that.removeAppFiles([appDir], appsDirOpt.ref, appDirPath.substring(0, appDirPath.lastIndexOf("/")), app);
+                        });
+                    } else {
+                        // the manifest goes last: until it does, the app is still listed and can be removed again
+                        let toRemove = arr.filter(f => f.getName() != "data" && f.getName() != "peergos-app.json")
+                            .concat(arr.filter(f => f.getName() == "peergos-app.json"));
+                        that.removeAppFiles(toRemove, appDir, appDirPath, app);
+                    }
+                });
             });
         },
-        deleteAppFolder: function(app, file, parent) {
-            let name = file.getFileProperties().name;
+        removeAppFiles(files, parent, parentPath, app) {
             let that = this;
-            let filePath = peergos.client.PathUtils.directoryToPath([this.context.username, ".apps", name]);
-            file.remove(parent, filePath, this.context).thenApply(function(b){
-                that.deRegisterApp(app);
-                let appIndex = that.appsList.findIndex(v => v.name === app.name);
-                if (appIndex > -1) {
-                    that.appsList.splice(appIndex, 1);
-                    that.forceAppDisplayUpdate++;
-                }
-                that.showSpinner = false;
+            if (files.length == 0) {
+                this.appRemoved(app);
+                return;
+            }
+            let file = files[0];
+            let filePath = peergos.client.PathUtils.directoryToPath((parentPath + "/" + file.getName()).split("/").filter(n => n.length > 0));
+            file.remove(parent, filePath, this.context).thenApply(updatedParent => {
+                that.removeAppFiles(files.slice(1), updatedParent, parentPath, app);
             }).exceptionally(function(throwable) {
                 console.log('Unexpected error: ' + throwable);
                 that.showErrorMessage('Error deleting App: ' + app.name);
                 that.showSpinner = false;
             });
+        },
+        appRemoved(app) {
+            this.deRegisterApp(app);
+            // a shortcut to it on the phone's home screen is greyed out, rather than opening nothing
+            if (typeof window.Android !== "undefined" && window.Android != null
+                    && typeof window.Android.disableAppShortcut === "function")
+                window.Android.disableAppShortcut(app.name);
+            let appIndex = this.appsList.findIndex(v => v.name === app.name);
+            if (appIndex > -1) {
+                this.appsList.splice(appIndex, 1);
+                this.forceAppDisplayUpdate++;
+            }
+            this.showSpinner = false;
         },
         confirmRemoveShortcut(replaceFunction, cancelFunction) {
             this.confirm_message = this.translate("LAUNCHER.SHORTCUT.REMOVE");
@@ -1203,6 +1331,28 @@ module.exports = {
 
 .launcher-bar__message {
 	color: var(--pg-muted);
+}
+
+/* in place of the button's icon, the same size, so the button doesn't move */
+.launcher-bar__spinner {
+	width: 16px;
+	height: 16px;
+	flex: none;
+	box-sizing: border-box;
+	border: 2px solid currentColor;
+	border-right-color: transparent;
+	border-radius: 50%;
+	animation: launcher-bar-spin 0.8s linear infinite;
+}
+
+@keyframes launcher-bar-spin {
+	to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.launcher-bar__spinner {
+		animation-duration: 2.4s;
+	}
 }
 
 /* a name or a folder longer than its column is cut with a tooltip carrying the whole of

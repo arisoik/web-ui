@@ -19,6 +19,9 @@ public class Suite {
             System.out.println("server at " + server.url() + ", engine " + engine);
             String[] args1 = {engine, server.url()};
             serial("smoke", () -> SmokeTest.main(new String[]{engine, server.url() + "/"}));
+            // Alone, so that it is over before the links below are begun: once the first of them is made,
+            // Custom Apps can't be opened (see below), and on several workers the two would overlap.
+            serial("Custom Apps, with a spinner while it is slow to open", () -> CustomAppsSpinnerTest.run(args1));
             // Before anything uploads: if the browser's BLAKE3 disagreed with the Java one,
             // every later hash in the run is built on it, and the failure to look at is this.
             t("browser and java blake3 agree", () -> Blake3AgreementTest.run(args1));
@@ -37,12 +40,15 @@ public class Suite {
             t("upload file", () -> UploadTest.run(args1));
             t("upload a group of files", () -> UploadGroupTest.run(args1));
             t("upload folder", () -> UploadFolderTest.run(args1));
+            t("a dropped folder with a file and a folder that can't be read", () -> DroppedUnreadableEntryTest.run(args1));
             t("an upload with a file gone since it was picked", () -> UploadUnreadableFileTest.run(args1));
+            t("upload progress while a big file goes up", () -> UploadProgressTest.run(args1));
             t("render a pdf in the pdf app", () -> PdfRenderTest.run(args1));
             t("follow markdown links", () -> MarkdownLinksTest.run(args1));
             t("html viewer links and images", () -> HtmlViewerTest.run(args1));
             t("paging through a big file in the hex viewer", () -> HexViewerTest.run(args1));
             t("cancel an upload", () -> CancelUploadTest.run(args1));
+            t("cancel an upload while its file is still being read", () -> CancelWhileReadingTest.run(args1));
             // The one thing a phone does differently: its panel must not decide how the next
             // desktop session opens. Cheap, and no engine here is too wide to be a phone.
             t("the drive on a phone", () -> MobileNavTest.run(args1));
@@ -52,23 +58,29 @@ public class Suite {
             // Picking files out of the grid, which a pointer and a touch screen reach in
             // different ways and which the file menu must not be mistaken for.
             t("picking files in the grid", () -> GridSelectionTest.run(args1));
+            t("one tap opens a file", () -> TapToOpenTest.run(args1));
+            t("acting on a row still loading whose file has gone says so", () -> StandInGoneTest.run(args1));
             t("a folder cut with the selection bar can't be pasted into itself", () -> CutIntoItselfTest.run(args1));
             // Sorting is shared state drawn by two views: the header's menu sets it, the
             // table's headings set it, and both views must follow whichever did.
             t("sorting a listing from either view", () -> GridSortTest.run(args1));
             t("a file's menu in the last row opens without moving the page", () -> DriveMenuScrollTest.run(args1));
+            t("Properties counts with its dialog open, and a folder that can't be read ends a count", () -> FolderSizeTest.run(args1));
             t("video and music thumbnails wear a mark, in the drive and the feed", () -> MediaMarkTest.run(args1));
             t("a long path trail opens out", () -> PathExpandTest.run(args1));
             t("what the mount page shows once mounted", () -> MountCardTest.run(args1));
             t("what the mount page says about syncing into a phone's own apps", () -> MountDeviceTest.run(args1));
             t("stopping a sync deletes the link it was added with, and no other", () -> SyncStopLinkTest.run(args1));
+            t("the sync page says when Android holds background sync back to save battery", () -> SyncBatteryTest.run(args1));
             t("the launcher's apps and shortcuts", () -> LauncherViewTest.run(args1));
             t("an app left open by a view change answers nothing once reopened", () -> AppLeftOpenTest.run(args1));
+            t("an app put on a phone's home screen, and opened from there", () -> AppShortcutTest.run(args1));
             t("signing in with no apps installed yet", () -> NoAppsYetTest.run(args1));
             t("an app installed straight from a zip", () -> AppFromZipTest.run(args1));
             t("an app reaches only its own chats", () -> AppChatIsolationTest.run(args1));
             t("choosing between two apps for a file, and always using one", () -> AppChoiceTest.run(args1));
             t("an app's folder grants: details, rename, move and a suggested folder", () -> AppFolderGrantTest.run(args1));
+            t("an app's save prompt says OK", () -> SavePromptTest.run(args1));
             t("a folder app can't read a sibling whose name starts the same", () -> FolderAppSiblingTest.run(args1));
             t("Address Book, in the navigation on its own subdomain", () -> AddressBookTest.run(args1));
             t("Address Book keeps contacts where they belong when Peergos is slow", () -> AddressBookSafetyTest.run(args1));
@@ -114,6 +126,7 @@ public class Suite {
             t("a file with a secret link moved, its question answered and closed, and a folder with one inside", () -> MoveSharedFileTest.run(args1));
             t("a file picked while its folder loads stays picked", () -> PickDuringLoadTest.run(args1));
             t("change password with an authenticator app", () -> ChangePasswordMfaTest.run(args1));
+            t("SLH-DSA identities: a sign up makes one, a sign in moves to one, and the page keeps responding", () -> SlhdsaIdentityTest.run(args1));
             t("friends again after blocking and unblocking", () -> BlockRefriendTest.run(args1));
             t("an entry renamed keeps the alarms the dialog does not show", () -> CalendarOtherAlarmsTest.run(args1));
             t("calendar repeat shapes", () -> CalendarRecurrenceTest.run(args1));

@@ -243,7 +243,91 @@ function postMultipartProm(url, dataArrays, timeout) {
     return future;
 }
 
+// A page served from the S3 bucket itself, framed so that block puts are same origin from it. Cross origin each
+// put carries signed headers to a url never seen before, so the browser sends a CORS preflight first, every time.
+// Under COEP require-corp only a credentialless frame can show it, as S3 can't send COEP or CORP, so where those
+// aren't supported, or the page never says it's ready, puts go direct as they always have.
+var s3Uploader = {
+    origin: null,
+    frame: null,
+    ready: false,
+    nextId: 0,
+    pending: new Map()
+};
+
+function useS3Uploader(pageUrl) {
+    if (s3Uploader.frame != null || ! ('credentialless' in HTMLIFrameElement.prototype))
+        return;
+    var origin;
+    try {
+        origin = new URL(pageUrl).origin;
+    } catch (e) {
+        return;
+    }
+    var frame = document.createElement('iframe');
+    frame.credentialless = true;
+    frame.style.display = 'none';
+    s3Uploader.origin = origin;
+    s3Uploader.frame = frame;
+    window.addEventListener('message', function(e) {
+        if (e.source !== frame.contentWindow || e.origin !== origin)
+            return;
+        var m = e.data;
+        if (m.type === 'ready') {
+            s3Uploader.ready = true;
+            return;
+        }
+        var reply = s3Uploader.pending.get(m.id);
+        if (reply != null) {
+            s3Uploader.pending.delete(m.id);
+            reply(m);
+        }
+    });
+    frame.src = pageUrl + '#' + encodeURIComponent(window.location.origin);
+    document.body.appendChild(frame);
+}
+
+function putViaS3Uploader(url, data, headers) {
+    var future = peergos.shared.util.Futures.incomplete();
+    var plainHeaders = [];
+    for (var i = 0; i < headers.length; i++)
+        plainHeaders.push(headers[i]);
+    var id = s3Uploader.nextId++;
+    var finished = false;
+    var deadline = null;
+    var finish = function(m) {
+        if (finished)
+            return;
+        finished = true;
+        clearTimeout(deadline);
+        s3Uploader.pending.delete(id);
+        releaseRequestSlot();
+        if (m.status == 200) {
+            future.complete(convertToByteArray(new Int8Array(m.response)));
+        } else if (m.status == 0 || m.status == 429 || m.status == 500 || m.status == 503) {
+            future.completeExceptionally(new peergos.shared.storage.RateLimitException());
+        } else {
+            future.completeExceptionally(java.lang.Throwable.of(Error("HTTP " + m.status)));
+        }
+    };
+    acquireRequestSlot(() => {
+        s3Uploader.pending.set(id, finish);
+        // the frame can go away without answering, and a put that never completes stalls a writer for good
+        deadline = setTimeout(() => finish({status: 0}), REQUEST_TIMEOUT_MILLIS + 10000);
+        // a copy, not a transfer: a retry sends the same bytes again
+        s3Uploader.frame.contentWindow.postMessage({type: 'put', id: id, url: url, headers: plainHeaders,
+            data: new Uint8Array(data), timeout: REQUEST_TIMEOUT_MILLIS}, s3Uploader.origin);
+    });
+    return future;
+}
+
 function putProm(url, data, headers) {
+    if (s3Uploader.ready && url.startsWith(s3Uploader.origin + '/'))
+        return putViaS3Uploader(url, data, headers);
+    return putDirect(url, data, headers);
+}
+
+function putDirect(url, data, headers) {
     var future = peergos.shared.util.Futures.incomplete();
     var req = new XMLHttpRequest();
     req.open('PUT', url);
@@ -310,6 +394,7 @@ var http = {
 	this.post = postProm;
 	this.postMultipart = postMultipartProm;
 	this.put = putProm;
+	this.useS3Uploader = useS3Uploader;
     }
 };
 
@@ -1917,11 +2002,72 @@ function mldsa44_sign(message, seed) {
 
 function mldsa44_verify(signature, message, publicKey) {
     var future = peergos.shared.util.Futures.incomplete();
-    try {
-        future.complete(window.ml_dsa44.verify(new Uint8Array(publicKey), new Uint8Array(message), new Uint8Array(signature)));
-    } catch (e) {
-        future.complete(false);
+    pqCall({op: 'mldsa-verify', signature: new Uint8Array(signature), message: new Uint8Array(message), publicKey: new Uint8Array(publicKey)},
+        function(valid) { future.complete(valid); },
+        function(err) { future.complete(false); });
+    return future;
+}
+
+function slhdsa_sha2_128f_public_key(seed) {
+    var keys = window.slh_dsa_sha2_128f.keygen(new Uint8Array(seed));
+    return convertToByteArray(new Int8Array(keys.publicKey));
+}
+
+// SLH-DSA signing takes a few hundred ms, and a login verifies batches of ML-DSA and SLH-DSA signatures, which would
+// hold the page in one task, so all of these run off the page's thread, a few at once
+var pqWorkerCount = Math.max(1, Math.min(navigator.hardwareConcurrency || 4, 4));
+var pqCallbacks = new Map();
+var pqNextId = 0;
+// outstanding calls per worker: an idle one is used first, so another starts only when all are busy
+var pqBusy = [];
+function pqPickWorker() {
+    var best = 0;
+    for (var i = 0; i < pqWorkerCount; i++) {
+        if (!(pqBusy[i] > 0))
+            return i;
+        if (pqBusy[i] < pqBusy[best])
+            best = i;
     }
+    return best;
+}
+var pqWorkers = lazyWorkerPool(pqWorkerCount, function() {
+    var w = new Worker('/js/pq-worker.js');
+    w.onmessage = function(e) {
+        var pending = pqCallbacks.get(e.data.id);
+        if (pending) {
+            pqCallbacks.delete(e.data.id);
+            pqBusy[pending.worker]--;
+            if (e.data.error)
+                pending.reject(e.data.error);
+            else
+                pending.resolve(e.data.result);
+        }
+    };
+    return w;
+});
+
+function pqCall(msg, resolve, reject) {
+    var id = pqNextId++;
+    var worker = pqPickWorker();
+    pqBusy[worker] = (pqBusy[worker] || 0) + 1;
+    pqCallbacks.set(id, {worker: worker, resolve: resolve, reject: reject});
+    msg.id = id;
+    pqWorkers(worker).postMessage(msg);
+}
+
+function slhdsa_sha2_128f_sign(message, context, seed) {
+    var future = peergos.shared.util.Futures.incomplete();
+    pqCall({op: 'slhdsa-sign', message: new Uint8Array(message), context: new Uint8Array(context), seed: new Uint8Array(seed)},
+        function(sig) { future.complete(convertToByteArray(new Int8Array(sig))); },
+        function(err) { future.completeExceptionally(java.lang.Throwable.of(new Error(err))); });
+    return future;
+}
+
+function slhdsa_sha2_128f_verify(signature, message, context, publicKey) {
+    var future = peergos.shared.util.Futures.incomplete();
+    pqCall({op: 'slhdsa-verify', signature: new Uint8Array(signature), message: new Uint8Array(message), context: new Uint8Array(context), publicKey: new Uint8Array(publicKey)},
+        function(valid) { future.complete(valid); },
+        function(err) { future.complete(false); });
     return future;
 }
 
@@ -2134,8 +2280,19 @@ var scryptJS = {
 	    return res;
 	}
 
+        // An upload cancelled while its files are still being hashed says so through the
+        // readers, so that what is left of a file is neither read nor hashed for nothing.
+        function readerCancelled(reader, future) {
+            if (typeof reader.isCancelled !== 'function' || ! reader.isCancelled())
+                return false;
+            future.completeExceptionally(java.lang.Throwable.of(new Error('Cancelled')));
+            return true;
+        }
+
         this.sha256FileSection = function(reader, startHi, startLo, endHi, endLo) {
             var future = peergos.shared.util.Futures.incomplete();
+            if (readerCancelled(reader, future))
+                return future;
             var start = startHi * 4294967296 + (startLo >>> 0);
             var end = endHi * 4294967296 + (endLo >>> 0);
             var id = sha256FileNextId++;
@@ -2193,6 +2350,8 @@ var scryptJS = {
 
         this.blake3FileSection = function(reader, startHi, startLo, endHi, endLo, asChainingValue, startChunkHi, startChunkLo) {
             var future = peergos.shared.util.Futures.incomplete();
+            if (readerCancelled(reader, future))
+                return future;
             var start = startHi * 4294967296 + (startLo >>> 0);
             var end = endHi * 4294967296 + (endLo >>> 0);
             var id = blake3FileNextId++;
@@ -2304,6 +2463,9 @@ var tweetNaCl = {
         this.mldsa44_public_key = mldsa44_public_key;
         this.mldsa44_sign = mldsa44_sign;
         this.mldsa44_verify = mldsa44_verify;
+        this.slhdsa_sha2_128f_public_key = slhdsa_sha2_128f_public_key;
+        this.slhdsa_sha2_128f_sign = slhdsa_sha2_128f_sign;
+        this.slhdsa_sha2_128f_verify = slhdsa_sha2_128f_verify;
     }   
 };
 
@@ -2326,11 +2488,13 @@ window.crypto.subtle.importKey != null && window.crypto.subtle.importKey("pkcs8"
 
 
 var browserio = {
-    JSFileReader: function(file) {
+    // `isCancelled`, if given, says when the rest of the file is no longer wanted
+    JSFileReader: function(file, isCancelled) {
 	this.name = file.name;
 	this.file = file;
 	this.size = file.size;
 	this.offset = 0;
+	this.isCancelled = isCancelled;
 	
 	this.seek = function(hi, low) {
 	    this.offset = low;
