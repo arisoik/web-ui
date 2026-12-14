@@ -4007,19 +4007,22 @@ calendarListEl.addEventListener('scroll', function () {
     if (document.querySelector('.calendar-menu.open')) closeAllCalendarMenus();
 });
 
-// On a short screen the column around the calendar scrolls too: an entry goes
-// with it from beside its details, and a day from under its "+N" list. Both
-// are placed on the page, as a menu moved to the body is, so they close. The
-// list is FullCalendar's, named by it, and its first button is the one that
-// closes it. Closing hands the focus back to what opened it, which the browser
-// would scroll back into view: the column stays where the scroll put it.
+// On a short screen the column around the calendar scrolls too, and takes an
+// entry from beside its details, a day from under its "+N" list and a button
+// from under its menu, so a scroll closes them. The list is FullCalendar's,
+// named by it, and its first button is the one that closes it. Closing hands
+// the focus back to what opened it, which the browser would scroll back into
+// view: the column stays where the scroll put it.
 document.getElementById('main-column').addEventListener('scroll', function () {
-    let at = this.scrollTop;
-    if (popover.classList.contains('open')) hideEventPopover();
-    if (document.querySelector('.calendar-menu.open')) closeAllCalendarMenus();
+    let details = popover.classList.contains('open');
+    let menu = document.querySelector('.calendar-menu.open');
     let more = document.querySelector('[id^="fc:"][id*=":popover-"] button');
+    if (!details && !menu && !more) return;
+    let at = this.scrollTop;
+    if (details) hideEventPopover();
+    if (menu) closeAllCalendarMenus();
     if (more) more.click();
-    this.scrollTop = at;
+    if (this.scrollTop !== at) this.scrollTop = at;
 });
 
 renderCalendarList();

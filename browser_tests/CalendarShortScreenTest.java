@@ -146,6 +146,12 @@ public class CalendarShortScreenTest {
                     + "return Math.round(c.scrollHeight - c.clientHeight - c.scrollTop);")).longValue();
             if (back > 1)
                 throw new AssertionError("Closing the \"+N\" list should leave the column where it was scrolled to, not " + back + "px back");
+            // with nothing to close, a scroll is left alone: a smooth one runs to its end
+            CalendarApp.inFrame(d, column + ".scrollTop = 0; return 1;");
+            WebDriver.sleep(500);
+            CalendarApp.inFrame(d, "const c = " + column + "; c.scrollTo({top: Math.min(100, c.scrollHeight - c.clientHeight), behavior: 'smooth'}); return 1;");
+            CalendarApp.waitInFrame(d, "a smooth scroll of the column to run to its end",
+                    "Math.round(" + column + ".scrollTop) === Math.min(100, " + column + ".scrollHeight - " + column + ".clientHeight)", 5_000);
             System.out.println("  ok   a scroll of the column closes the details, a menu and the \"+N\" list, and keeps its place");
 
             // A drag down from the top of everything refreshes. With the page scrolled, as it is now,
