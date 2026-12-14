@@ -116,8 +116,9 @@ public class CalendarEventTest {
 
             // "Email event" as text is a draft in the mail app, which is the host's to open as well.
             // This account has no Email app, so the app asks what to send first.
-            d.script("window.__mail = [];"
-                    + "HTMLAnchorElement.prototype.click = function() { window.__mail.push(this.href); }; return 1;");
+            d.script("window.__mail = []; window.__mailTab = [];"
+                    + "HTMLAnchorElement.prototype.click = function() {"
+                    + "  window.__mail.push(this.href); window.__mailTab.push(this.target + ' ' + this.rel); }; return 1;");
             CalendarApp.openPopover(d, TITLE);
             CalendarApp.inFrame(d, CalendarApp.click("popover-email") + "return 1;");
             CalendarApp.waitInFrame(d, "the question of what to email",
@@ -130,6 +131,14 @@ public class CalendarEventTest {
                     TITLE, WHERE);
             if (! "draft".equals(draft))
                 throw new AssertionError("The host should open one draft, to nobody, with the entry's details: " + draft);
+            // A browser that lets a web page be its mail handler would hand that page the Peergos tab,
+            // so there the draft asks for a tab of its own. WebKit has no such handlers.
+            Browsers.Engine browser = Browsers.engine(engine);
+            boolean webHandlers = browser != Browsers.Engine.WEBKIT && browser != Browsers.Engine.SAFARI;
+            Object tab = d.script("return window.__mailTab.join('|');");
+            if (! (webHandlers ? "_blank noopener noreferrer" : " ").equals(tab))
+                throw new AssertionError("The draft should ask for a tab of its own only where a web page can be the mail"
+                        + " handler (" + webHandlers + " here): '" + tab + "'");
             // Whatever the frame sends, the draft has one line of subject, the line breaks RFC 6068 asks for
             // and a length a mail app takes, and a second one asked for straight after is not opened.
             WebDriver.sleep(2100);

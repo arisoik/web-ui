@@ -1466,7 +1466,11 @@ module.exports = {
     // and that is kept to what RFC 6068 gives a mailto address: a subject of one line, a body
     // whose lines end in CRLF, and a length a mail app will take (the app has copied the whole
     // text). One draft at a time: another asked for within two seconds is not opened.
-    // Followed in place, as the secret link dialog's is: Firefox leaves a tab opened for it empty.
+    // A browser with registerProtocolHandler lets a web page be its mail handler, and a link
+    // followed in place hands that page this tab. So there the link asks for a tab of its own:
+    // Chromium opens one, and closes it again if a mail app took the address. Firefox ignores
+    // what a mail link asks for, so in it a web handler still takes this tab: window.open would
+    // spare it, and leave an empty tab behind each time a mail app took the address instead.
     openMailDraft: function(subject, body) {
         let now = Date.now();
         if (now - this.lastMailDraft < 2000) return;
@@ -1479,6 +1483,10 @@ module.exports = {
         let link = document.createElement('a');
         link.href = 'mailto:?subject=' + encodeURIComponent(cut(subject, 200).replace(/[\r\n]+/g, ' '))
             + '&body=' + encodeURIComponent(cut(body, 2000).replace(/\r\n|\r|\n/g, '\r\n'));
+        if (typeof navigator.registerProtocolHandler === 'function') {
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+        }
         link.click();
     },
     confirmDeleteCalendar: function(calendarName, deleteCalendarFunction, cancelFunction) {
