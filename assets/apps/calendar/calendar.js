@@ -1700,8 +1700,9 @@ function showEventPopover(ev, anchorEl) {
     anchorEl.classList.add('fc-event-selected');
     popover.classList.add('open');
     // On a short screen the column scrolls under the details, and a Tab from them through the
-    // page would scroll their entry away and close them: the keyboard goes into them instead.
-    if (SHORT_SCREEN.matches) {
+    // page would scroll their entry away and close them: the keyboard goes into them instead,
+    // unless someone is typing a search or at work in a dialog as they open.
+    if (SHORT_SCREEN.matches && document.activeElement !== searchInput && openDialogs.length === 0) {
         if (!popover.contains(document.activeElement)) popoverOpener = document.activeElement;
         popoverCloseButton.focus({ preventScroll: true });
     }
@@ -2149,8 +2150,11 @@ function showsInColumn(el) {
 
 // On a short screen most of Month is below the column's fold, and details the app opens itself -
 // from a search, a link or a reminder - are placed by their entry, so it is brought into view.
-// The other views scroll inside themselves.
+// The other views scroll inside themselves. A day's "+N" list closes first, as a tap beside it
+// would: a scroll of the column closes it, and the click that does would close the details too.
 function bringIntoColumn(el) {
+    let list = document.querySelector('[id^="fc:"][id*=":popover-"]');
+    if (list && !list.contains(el)) list.querySelector('button').click();
     if (calendar.view.type !== 'dayGridMonth' || showsInColumn(el)) return;
     let column = document.getElementById('main-column');
     let box = el.getBoundingClientRect(), view = column.getBoundingClientRect();
@@ -4063,9 +4067,9 @@ calendarListEl.addEventListener('scroll', function () {
 
 // On a short screen the column around the calendar scrolls too, and moves an
 // entry from beside its details, a day from under its "+N" list and a button
-// from under its menu. The details follow their entry while all of it shows -
+// from under its menu. The details follow their entry while any of it shows -
 // the app scrolls it into view, and the column's end moves as the keyboard
-// goes - and close once it doesn't; the list and a menu close. The list is
+// goes - and close once none of it does; the list and a menu close. The list is
 // FullCalendar's, named by it, and its first button is the one that closes it.
 // Closing hands the focus back to what opened it, which the browser would
 // scroll back into view: the column stays where the scroll put it.
@@ -4076,7 +4080,8 @@ document.getElementById('main-column').addEventListener('scroll', function () {
     if (!details && !menu && !more) return;
     let at = this.scrollTop;
     let entry = details ? document.querySelector('.fc-event-selected') : null;
-    if (entry && showsInColumn(entry)) positionPopover(entry);
+    let box = entry && entry.getBoundingClientRect(), view = this.getBoundingClientRect();
+    if (entry && box.bottom > view.top && box.top < view.bottom) positionPopover(entry);
     else if (details) hideEventPopover();
     if (menu) closeAllCalendarMenus();
     if (more) more.click();

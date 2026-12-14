@@ -137,6 +137,12 @@ public class CalendarShortScreenTest {
                 throw new AssertionError("A scroll that leaves the entry on the screen should leave its details open");
             if ("1px".equals(top))
                 throw new AssertionError("Details should be placed by their entry again as the column scrolls");
+            // so do those of an entry cut by the screen's edge, or taller than the screen
+            CalendarApp.inFrame(d, "const c = " + column + ", b = " + chip + ".getBoundingClientRect(), v = c.getBoundingClientRect();"
+                    + " c.scrollTop += (b.top + b.bottom) / 2 - v.bottom; return 1;");
+            WebDriver.sleep(500);
+            if (! Boolean.TRUE.equals(CalendarApp.inFrame(d, "return " + open + ";")))
+                throw new AssertionError("A scroll that leaves part of the entry on the screen should leave its details open");
             CalendarApp.inFrame(d, column + ".scrollTop = 0; return 1;");
             CalendarApp.waitInFrame(d, "a scroll to close the details", "!" + open, 10_000);
             CalendarApp.inFrame(d, column + ".scrollTop = 0; return 1;");
@@ -185,9 +191,9 @@ public class CalendarShortScreenTest {
             if (Boolean.TRUE.equals(CalendarApp.inFrame(d, "return " + chip + ".getBoundingClientRect().top < "
                     + column + ".getBoundingClientRect().bottom;")))
                 throw new IllegalStateException("The month's last week should start below the screen");
-            d.script("document.querySelector(arguments[0]).contentWindow.postMessage({type: 'showEntry', id: 'short-0',"
-                    + " at: new Date(arguments[1], arguments[2] - 1, arguments[3]).getTime()}, '*'); return 1;",
-                    CalendarApp.FRAME, last.getYear(), last.getMonthValue(), last.getDayOfMonth());
+            String showLast = "document.querySelector(arguments[0]).contentWindow.postMessage({type: 'showEntry', id: 'short-0',"
+                    + " at: new Date(arguments[1], arguments[2] - 1, arguments[3]).getTime()}, '*'); return 1;";
+            d.script(showLast, CalendarApp.FRAME, last.getYear(), last.getMonthValue(), last.getDayOfMonth());
             CalendarApp.waitInFrame(d, "the details the host asked for", open, 10_000);
             if (! Boolean.TRUE.equals(CalendarApp.inFrame(d, "return document.querySelectorAll('.fc-event-selected').length === 1"
                     + " && " + chip + ".classList.contains('fc-event-selected');")))
@@ -236,7 +242,34 @@ public class CalendarShortScreenTest {
             CalendarApp.inFrame(d, "document.getElementById('toolbar-add-button').style.display = ''; return 1;");
             if (! "its +N".equals(landed))
                 throw new AssertionError("Details whose opener has gone should give the keyboard to the \"+N\" of an entry Month can't draw: " + landed);
-            System.out.println("  ok   details the app opens itself bring their entry into the column, take the keyboard and give it back, and stay as the on-screen keyboard goes");
+            // A reminder tapped with a day's "+N" list open closes the list, as a tap beside it would: the scroll
+            // that brings its entry into view closes the list, and would take the details with it
+            CalendarApp.inFrame(d, column + ".scrollTop = 0; return 1;");
+            WebDriver.sleep(500);
+            if (Boolean.TRUE.equals(CalendarApp.inFrame(d, "return " + chip + ".getBoundingClientRect().top < "
+                    + column + ".getBoundingClientRect().bottom;")))
+                throw new IllegalStateException("The month's last week should start below the screen");
+            CalendarApp.inFrame(d, more + ".click(); return 1;");
+            CalendarApp.waitInFrame(d, "the list of the day's entries", list, 10_000);
+            d.script(showLast, CalendarApp.FRAME, last.getYear(), last.getMonthValue(), last.getDayOfMonth());
+            CalendarApp.waitInFrame(d, "the details the host asked for", open, 10_000);
+            WebDriver.sleep(500);
+            Object kept = CalendarApp.inFrame(d, "return " + open + " && !" + list + " ? 'kept'"
+                    + " : JSON.stringify({open: " + open + ", list: !!" + list + "});");
+            if (! "kept".equals(kept))
+                throw new AssertionError("Details the host opens over a \"+N\" list should close it and stay open: " + kept);
+            CalendarApp.inFrame(d, escape);
+            CalendarApp.waitInFrame(d, "Escape to close the details", "!" + open, 10_000);
+            // and with someone typing a search, the keyboard stays with them
+            CalendarApp.inFrame(d, "document.getElementById('search-input').focus({preventScroll: true}); return 1;");
+            d.script(showLast, CalendarApp.FRAME, last.getYear(), last.getMonthValue(), last.getDayOfMonth());
+            CalendarApp.waitInFrame(d, "the details the host asked for", open, 10_000);
+            if (! Boolean.TRUE.equals(CalendarApp.inFrame(d, "return document.activeElement.id === 'search-input';")))
+                throw new AssertionError("Details should leave the keyboard with someone typing a search: "
+                        + CalendarApp.inFrame(d, "return document.activeElement.outerHTML.slice(0, 120);"));
+            CalendarApp.inFrame(d, escape);
+            CalendarApp.waitInFrame(d, "Escape to close the details", "!" + open, 10_000);
+            System.out.println("  ok   details the app opens itself bring their entry into the column, close a \"+N\" list, take the keyboard and give it back, and stay as the on-screen keyboard goes");
 
             // A drag down from the top of everything refreshes. With the page scrolled, as it is now,
             // the same drag is the way back up to the bars. Touches the browser lets a script make.
