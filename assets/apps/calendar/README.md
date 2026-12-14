@@ -44,7 +44,8 @@ column, tasks taking the rest - so a long calendar list can't push the tasks
 out of reach. A row's menu is moved to the body while it is open (and put
 back on close): a menu drawn inside a scroll container is clipped by it.
 Dialogs are centred in both axes and scroll their body when the window is
-short. Every `:hover` rule sits behind `@media (hover: hover)` and a press
+short; on a phone the event and task editors take the whole screen. Every
+`:hover` rule sits behind `@media (hover: hover)` and a press
 flashes through `:active` instead - touch has no pointer to leave, so an
 unguarded hover stays lit until something else is tapped.
 

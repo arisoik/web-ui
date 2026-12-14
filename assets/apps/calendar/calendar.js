@@ -1684,17 +1684,21 @@ function fillWithLinks(el, text) {
     let match;
     while ((match = pattern.exec(text)) !== null) {
         // the full stop or bracket that ends a sentence is not part of the
-        // address; a closing bracket is, while the address opens one to match
+        // address; a closing bracket is, while the address opens one to match.
+        // One pass from the end: a description can be any length.
         let url = match[0];
-        let before;
-        do {
-            before = url;
-            url = url.replace(/[.,;:!?]+$/, '');
-            let close = url.slice(-1);
-            let open = { ')': '(', ']': '[' }[close];
-            if (open && url.split(close).length > url.split(open).length) url = url.slice(0, -1);
-        } while (url !== before);
-        if (!/^https?:\/\/./i.test(url)) continue;
+        let count = function (ch) { return url.split(ch).length - 1; };
+        let unmatched = { ')': count(')') - count('('), ']': count(']') - count('[') };
+        let end = url.length;
+        for (; end > 0; end--) {
+            let ch = url[end - 1];
+            if ('.,;:!?'.indexOf(ch) !== -1) continue;
+            if (!(unmatched[ch] > 0)) break;
+            unmatched[ch]--;
+        }
+        url = url.slice(0, end);
+        // one with a name or password in it is left as text: the host opens none
+        if (!/^https?:\/\/[^\/?#@]+([\/?#]|$)/i.test(url)) continue;
         el.appendChild(document.createTextNode(text.slice(last, match.index)));
         let link = document.createElement('a');
         link.href = url;
@@ -2766,7 +2770,9 @@ document.querySelectorAll('textarea.one-line').forEach(function (area) {
 // digits come back while a keyboard is in it (calendar.css).
 function showDateText(input) {
     let text = input.parentElement.querySelector('.date-text');
-    text.textContent = input.value ? YEAR_DATE_FORMAT.format(dateFromInputValue(input.value)) : '';
+    // a year typed past four digits is no date yet
+    let date = input.value ? dateFromInputValue(input.value) : null;
+    text.textContent = date && !isNaN(date) ? YEAR_DATE_FORMAT.format(date) : '';
     input.parentElement.classList.toggle('has-date', !!input.value);
 }
 
@@ -4332,9 +4338,12 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
     eventTitleClass: 'pg-event-title',
     columnMoreLinkClass: 'pg-more',
     popoverClass: 'pg-more-list',
-    // A quarter of an hour is 8px of grid; its block is drawn tall enough for
+    // A quarter of an hour is 16px of grid; its block is drawn tall enough for
     // a line of title inside the theme's 4px insets.
     eventMinHeight: 24,
+    // Under an hour a block has no room for a line of title below its time,
+    // so it takes the one-line form (the theme draws it up to 50px).
+    eventShortHeight: 64,
     // The first hour's label is centred on its line; a little earlier keeps
     // it from being cut in half at the top of the grid.
     scrollTime: '05:45:00',
@@ -4623,16 +4632,27 @@ PHONE_QUERY.addEventListener('change', function () {
 });
 
 // The host lays the frame out in its own time, and until it has, the frame has
-// no width at all: the app starts as it would on a phone. What the width decides
-// at the start is decided again once the frame is given one; the toolbar follows
-// by the listener above. By innerWidth: Chromium drops that listener's event if
-// the query is read while the window is still being resized.
-if (!window.innerWidth) window.addEventListener('resize', function sized() {
-    if (!window.innerWidth) return;
-    window.removeEventListener('resize', sized);
-    if (window.innerWidth >= 1200) sidebar.classList.remove('collapsed');
-    if (window.innerWidth > MOBILE_BREAKPOINT && calendar.view.type === 'listWeek') calendar.changeView('dayGridMonth');
-});
+// no width, or less than it will: the app starts as it would on a phone. What
+// the width decides at the start is decided again once the frame is wider than
+// a phone, unless the calendar has been used by then. By the query's own event,
+// as the toolbar is: Chromium can miss the resize, and drops this event if the
+// query is read in a resize listener.
+if (PHONE_QUERY.matches) {
+    let sized = function () {
+        if (PHONE_QUERY.matches) return;
+        used();
+        if (window.innerWidth >= 1200) sidebar.classList.remove('collapsed');
+        if (calendar.view.type === 'listWeek') calendar.changeView('dayGridMonth');
+    };
+    let used = function () {
+        PHONE_QUERY.removeEventListener('change', sized);
+        window.removeEventListener('pointerdown', used, true);
+        window.removeEventListener('keydown', used, true);
+    };
+    PHONE_QUERY.addEventListener('change', sized);
+    window.addEventListener('pointerdown', used, true);
+    window.addEventListener('keydown', used, true);
+}
 
 // A menu on the body stays where it opened, so a change of width - a phone
 // turned on its side - closes it. Not of height: the keyboard going away

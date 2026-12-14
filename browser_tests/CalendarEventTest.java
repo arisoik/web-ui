@@ -98,6 +98,8 @@ public class CalendarEventTest {
                     + "  throw new Error('no link for the address in ' + document.getElementById('popover-description').textContent);"
                     + "link.click(); return 1;", LINK);
             d.waitForScript("Peergos' question about the link", "!!document.getElementById('confirm-body-id')", 30_000);
+            if (! Boolean.TRUE.equals(CalendarApp.inFrame(d, "return document.getElementById('event-popover').classList.contains('open');")))
+                throw new AssertionError("The details should stay open under the host's question about their link");
             Object opened = d.script("let opened = [];"
                     + "window.open = function() { opened.push(Array.from(arguments).join(' ')); return null; };"
                     + "let said = document.getElementById('confirm-body-id').textContent.trim();"
@@ -112,6 +114,32 @@ public class CalendarEventTest {
             WebDriver.sleep(1500);
             if (! Boolean.FALSE.equals(d.script("return !!document.getElementById('confirm-header-id')")))
                 throw new AssertionError("Only http and https addresses should get as far as a question");
+            // Nor does an address with a name or password in it, which a description shows as text.
+            // The full stops and brackets that end a sentence come off an address in one pass,
+            // however many there are.
+            CalendarApp.inFrame(d, "hostSend({type: 'openLink', url: 'https://user:secret@example.com/'}); return 1;");
+            WebDriver.sleep(1500);
+            if (! Boolean.FALSE.equals(d.script("return !!document.getElementById('confirm-header-id')")))
+                throw new AssertionError("An address with a name or password in it should not get as far as a question");
+            Object drawn = CalendarApp.inFrame(d, "let el = document.createElement('div');"
+                    + "fillWithLinks(el, 'See https://user:secret@example.com/x, then (https://example.org/a_(b)).');"
+                    + "let links = Array.from(el.querySelectorAll('a')).map(a => a.textContent).join(' ');"
+                    + "let started = performance.now();"
+                    + "fillWithLinks(el, 'http://a' + ')'.repeat(40000));"
+                    + "return links + ' | ' + el.querySelector('a').textContent + ' | ' + (performance.now() - started < 2000 ? 'at once' : 'slowly');");
+            if (! "https://example.org/a_(b) | http://a | at once".equals(drawn))
+                throw new AssertionError("A description's links should be its plain addresses, without what ends the sentence: " + drawn);
+            // One question at a time: an address asked for while another's is on screen does not take its place.
+            CalendarApp.inFrame(d, "hostSend({type: 'openLink', url: 'https://first.example/'}); return 1;");
+            d.waitForScript("the question about the first address", "!!document.getElementById('confirm-body-id')", 30_000);
+            CalendarApp.inFrame(d, "hostSend({type: 'openLink', url: 'https://second.example/'}); return 1;");
+            WebDriver.sleep(1500);
+            Object asked = d.script("let said = document.getElementById('confirm-body-id').textContent.trim();"
+                    + "Array.from(document.querySelectorAll('.pg-dialog__actions button')).find(b => b.textContent.trim() === 'No').click();"
+                    + "return said;");
+            if (! "https://first.example/".equals(asked))
+                throw new AssertionError("A second address should not replace the question on screen: " + asked);
+            d.waitForScript("the question to go", "!document.getElementById('confirm-header-id')", 10_000);
             System.out.println("  ok   a link in the description is opened by the host, after asking");
 
             // "Email event" as text is a draft in the mail app, which is the host's to open as well.
@@ -175,6 +203,11 @@ public class CalendarEventTest {
                         "DTSTART;VALUE=DATE:" + day.format(DateTimeFormatter.BASIC_ISO_DATE),
                         "DTEND;VALUE=DATE:" + day.plusDays(1).format(DateTimeFormatter.BASIC_ISO_DATE),
                         "SUMMARY:Crowd " + i, "END:VEVENT", "END:VCALENDAR", ""));
+            CalendarApp.write(d, month, "fifty.ics", String.join("\r\n", "BEGIN:VCALENDAR", "VERSION:2.0",
+                    "PRODID:-//browser test//EN", "BEGIN:VEVENT", "UID:fifty", "DTSTAMP:20260101T090000Z",
+                    "DTSTART:" + day.format(DateTimeFormatter.BASIC_ISO_DATE) + "T140000",
+                    "DTEND:" + day.format(DateTimeFormatter.BASIC_ISO_DATE) + "T145000",
+                    "SUMMARY:Fifty minutes", "END:VEVENT", "END:VCALENDAR", ""));
             CalendarEmptyTest.refresh(d);
             CalendarApp.monthView(d);
             String more = "Array.from(document.querySelectorAll('#calendar [role=\"gridcell\"] *'))"
@@ -196,14 +229,40 @@ public class CalendarEventTest {
                     "!document.querySelector('.pg-more-list') && !" + details, 10_000);
             System.out.println("  ok   Back closes the \"+N\" list, alone and under the details of one of its entries");
 
+            // Week gives a timed block whole lines of its title: an hour has room for one under its time,
+            // and a shorter block shows its title alone. Tomorrow is in this week or the next.
+            String fifty = "Array.from(document.querySelectorAll('#calendar [data-event-all-day=\"0\"]'))"
+                    + ".find(b => b.textContent.indexOf('Fifty minutes') !== -1)";
+            CalendarApp.inFrame(d, "Array.from(document.querySelectorAll('#calendar [role=\"tab\"]'))"
+                    + ".find(t => t.textContent.trim() === 'Week').click(); return 1;");
+            try {
+                CalendarApp.waitInFrame(d, "tomorrow in this week", "!!" + fifty, 5_000);
+            } catch (IllegalStateException nextWeek) {
+                CalendarApp.nextPeriod(d);
+                CalendarApp.waitInFrame(d, "tomorrow in the week after", "!!" + fifty, 30_000);
+            }
+            Object titles = CalendarApp.inFrame(d, "let title = text => Array.from(document.querySelectorAll('#calendar [data-event-all-day=\"0\"]'))"
+                    + "  .find(b => b.textContent.indexOf(text) !== -1).querySelector('.pg-event-title');"
+                    + "let hour = title(arguments[0]), style = getComputedStyle(hour);"
+                    + "let line = hour.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);"
+                    + "let short = title('Fifty minutes').clientHeight;"
+                    + "return line >= 17 && short >= 12 ? 'shown' : 'an hour ' + line + 'px, fifty minutes ' + short + 'px';", TITLE);
+            if (! "shown".equals(titles))
+                throw new AssertionError("Week should show a line of an hour's title, and a shorter entry's title: " + titles);
+            CalendarApp.monthView(d);
+            System.out.println("  ok   Week shows the title of an hour and of fifty minutes");
+
             // At a phone's width the + is by the right edge, and its menu opens on the screen, not off it;
             // a week number opens the phone's week, 3 days. The width is what the browser gives: Firefox
             // goes no narrower than about 500px.
             int width = ((Number) d.script("return window.outerWidth;")).intValue();
             int height = ((Number) d.script("return window.outerHeight;")).intValue();
+            CalendarApp.openPopover(d, TITLE);
             d.setWindowRect(400, 800);
             CalendarApp.waitInFrame(d, "the phone's toolbar",
                     "window.innerWidth <= 700 && !!document.getElementById('view-menu-button').offsetParent", 20_000);
+            if (! Boolean.FALSE.equals(CalendarApp.inFrame(d, "return document.getElementById('event-popover').classList.contains('open');")))
+                throw new AssertionError("Details placed for the wide layout should close when the window becomes a phone's width");
             Object menu = CalendarApp.inFrame(d, "let add = document.getElementById('toolbar-add-button'); add.click();"
                     + "let m = document.getElementById('add-menu').getBoundingClientRect();"
                     + "let fits = m.width > 0 && m.left >= 0 && m.right <= window.innerWidth"
@@ -227,20 +286,44 @@ public class CalendarEventTest {
             System.out.println("  ok   on a phone the + menu stays on the screen and a week number opens 3 days");
 
             // The host lays the frame out in its own time, and a frame that starts before it has has no
-            // width at all: the app comes up as it would on a phone. Given its width, it is this wide
-            // window's calendar after all: Month, every view in the toolbar, the calendar list where it fits.
+            // width, or less than it will: the app comes up as it would on a phone. Given its width, it is
+            // this wide window's calendar after all: Month, every view in the toolbar, the calendar list
+            // where it fits.
             String frame = "document.querySelector('" + CalendarApp.FRAME + "')";
-            d.script("let f = " + frame + "; f.style.maxWidth = '0px'; f.src = f.src; return 1;");
-            CalendarApp.waitInFrame(d, "the app to start again in a frame with no width",
-                    "window.innerWidth === 0 && document.getElementById('calendar').dataset.view === 'listWeek'", 60_000);
-            d.script(frame + ".style.maxWidth = ''; return 1;");
-            CalendarApp.waitInFrame(d, "the frame, given its width, to show the month, every view and the calendar list",
-                    "window.innerWidth > 700 && document.getElementById('calendar').dataset.view === 'dayGridMonth'"
-                            + " && ['Year', 'Month', 'Week', 'Day', 'Agenda'].every(name =>"
-                            + "   Array.from(document.querySelectorAll('#calendar button')).some(b => b.textContent.trim() === name))"
-                            + " && document.getElementById('sidebar').classList.contains('collapsed') === (window.innerWidth < 1200)",
-                    20_000);
+            for (int start : new int[] {0, 300}) {
+                // narrowed first: a frame loaded again starts at the width it had
+                d.script(frame + ".style.maxWidth = '" + start + "px'; return 1;");
+                CalendarApp.waitInFrame(d, "the frame to be " + start + "px wide", "window.innerWidth === " + start, 20_000);
+                CalendarApp.inFrame(d, "window.pgBefore = true; return 1;");
+                d.script("let f = " + frame + "; f.src = f.src; return 1;");
+                CalendarApp.waitInFrame(d, "the app to start again in a frame " + start + "px wide",
+                        "!window.pgBefore && window.innerWidth === " + start
+                                + " && document.getElementById('calendar').dataset.view === 'listWeek'", 60_000);
+                d.script(frame + ".style.maxWidth = ''; return 1;");
+                CalendarApp.waitInFrame(d, "the frame started " + start + "px wide, given its width, to show the month, every view and the calendar list",
+                        "window.innerWidth > 700 && document.getElementById('calendar').dataset.view === 'dayGridMonth'"
+                                + " && ['Year', 'Month', 'Week', 'Day', 'Agenda'].every(name =>"
+                                + "   Array.from(document.querySelectorAll('#calendar button')).some(b => b.textContent.trim() === name))"
+                                + " && document.getElementById('sidebar').classList.contains('collapsed') === (window.innerWidth < 1200)",
+                        20_000);
+            }
             System.out.println("  ok   a frame that starts before the host has sized it is the wide window's calendar once it has");
+
+            // Used before it is given its width, it stays as it was left.
+            d.script(frame + ".style.maxWidth = '300px'; return 1;");
+            CalendarApp.waitInFrame(d, "the frame to be 300px wide", "window.innerWidth === 300", 20_000);
+            CalendarApp.inFrame(d, "window.pgBefore = true; return 1;");
+            d.script("let f = " + frame + "; f.src = f.src; return 1;");
+            CalendarApp.waitInFrame(d, "the app to start again in a frame 300px wide",
+                    "!window.pgBefore && window.innerWidth === 300 && document.getElementById('calendar').dataset.view === 'listWeek'", 60_000);
+            CalendarApp.inFrame(d, "document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); return 1;");
+            d.script(frame + ".style.maxWidth = ''; return 1;");
+            CalendarApp.waitInFrame(d, "the frame to be given its width", "window.innerWidth > 700", 20_000);
+            WebDriver.sleep(1500);
+            Object left = CalendarApp.inFrame(d, "return document.getElementById('calendar').dataset.view;");
+            if (! "listWeek".equals(left))
+                throw new AssertionError("A calendar used before the frame had its width should stay as it was left: " + left);
+            System.out.println("  ok   a calendar used before the host has sized its frame stays as it was left");
             System.out.println("PASS");
         } finally {
             if (own != null)
