@@ -191,7 +191,7 @@ public class CalendarShortScreenTest {
             CalendarApp.waitInFrame(d, "the details the host asked for", open, 10_000);
             if (! Boolean.TRUE.equals(CalendarApp.inFrame(d, "return document.querySelectorAll('.fc-event-selected').length === 1"
                     + " && " + chip + ".classList.contains('fc-event-selected');")))
-                throw new AssertionError("Details opened over others should take the outline from their entry");
+                throw new AssertionError("Details opened over others should move the outline to their own entry");
             // and the keyboard is in them: a Tab through the page would scroll the entry away. (Chromium lets a
             // frame move the keyboard only once it has had a real input: the "+N" above was a real click.)
             if (! Boolean.TRUE.equals(CalendarApp.inFrame(d, "return document.getElementById('event-popover').contains(document.activeElement);")))
@@ -209,11 +209,31 @@ public class CalendarShortScreenTest {
                     + " : JSON.stringify({open: open, column: [c.top, c.bottom], entry: [e.top, e.bottom]});");
             if (! "shown".equals(placed))
                 throw new AssertionError("Details the host opens should stay open by their entry, on the screen: " + placed);
-            CalendarApp.inFrame(d, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return 1;");
+            // the keyboard goes back without scrolling the column, though the + button is above it now
+            String escape = "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return 1;";
+            String scrollTop = "return Math.round(" + column + ".scrollTop);";
+            Object before = CalendarApp.inFrame(d, scrollTop);
+            CalendarApp.inFrame(d, escape);
             CalendarApp.waitInFrame(d, "Escape to close the details", "!" + open, 10_000);
             if (! Boolean.TRUE.equals(CalendarApp.inFrame(d, "return document.activeElement.id === 'toolbar-add-button';")))
                 throw new AssertionError("Details should give the keyboard back to what had it as they close: "
                         + CalendarApp.inFrame(d, "return document.activeElement.outerHTML.slice(0, 120);"));
+            if (! before.equals(CalendarApp.inFrame(d, scrollTop)))
+                throw new AssertionError("Giving the keyboard back should leave the column where it was: "
+                        + before + " -> " + CalendarApp.inFrame(d, scrollTop));
+            // once what had it has gone, as a search result does, it goes to the entry, or to its day's "+N"
+            // where Month has no room to draw the entry, as here
+            CalendarApp.inFrame(d, "document.getElementById('toolbar-add-button').focus({preventScroll: true}); " + chip + ".click(); return 1;");
+            CalendarApp.waitInFrame(d, "the details of the month's last entry", open, 10_000);
+            CalendarApp.inFrame(d, "document.getElementById('toolbar-add-button').style.display = 'none'; return 1;");
+            CalendarApp.inFrame(d, escape);
+            CalendarApp.waitInFrame(d, "Escape to close the details", "!" + open, 10_000);
+            Object landed = CalendarApp.inFrame(d, "const a = document.activeElement, e = " + chip + ";"
+                    + " return a === e || (a.getAttribute('aria-haspopup') === 'dialog' && a.closest('[data-date]') === e.closest('[data-date]'))"
+                    + " ? 'entry' : a.outerHTML.slice(0, 120);");
+            CalendarApp.inFrame(d, "document.getElementById('toolbar-add-button').style.display = ''; return 1;");
+            if (! "entry".equals(landed))
+                throw new AssertionError("Details whose opener has gone should give the keyboard to their entry or its day's \"+N\": " + landed);
             System.out.println("  ok   details the app opens itself bring their entry into the column, take the keyboard and give it back, and stay as the on-screen keyboard goes");
 
             // A drag down from the top of everything refreshes. With the page scrolled, as it is now,

@@ -1694,7 +1694,7 @@ function showEventPopover(ev, anchorEl) {
     // See .event-popover.has-actions in calendar.css
     popover.classList.toggle('has-actions', anyAction);
 
-    // Details opened over others, as a reminder can, take the outline from their entry
+    // Details opened over others, as a reminder can, move the outline to their own entry
     let previous = document.querySelector('.fc-event-selected');
     if (previous) previous.classList.remove('fc-event-selected');
     anchorEl.classList.add('fc-event-selected');
@@ -1716,11 +1716,15 @@ function showEventPopover(ev, anchorEl) {
 
 function hideEventPopover() {
     let selected = document.querySelector('.fc-event-selected');
-    // The keyboard goes back to what had it, or to the entry once that has gone from sight - a search
-    // result as the search folds - and on a short screen without scrolling the column from the entry.
+    // The keyboard goes back to what had it. Once that has gone from sight - a search result as the
+    // search folds - it goes to the entry, or to its day's "+N" where Month has no room to draw it. On a
+    // short screen it goes without scrolling the column from the entry.
     if (popover.contains(document.activeElement) && popoverOpener) {
-        let back = popoverOpener.isConnected && popoverOpener.getClientRects().length ? popoverOpener : selected;
-        if (back) back.focus({ preventScroll: SHORT_SCREEN.matches });
+        let day = selected && selected.closest('[data-date]');
+        [popoverOpener, selected, day && day.querySelector('[aria-haspopup="dialog"]')].some(function (el) {
+            if (el) el.focus({ preventScroll: SHORT_SCREEN.matches });
+            return el && document.activeElement === el;
+        });
     }
     popoverOpener = null;
     popoverEvent = null;
