@@ -92,6 +92,10 @@ public class StreamSha256Test {
                     readIntoArray: function(res, offset, length) {
                       const f = peergos.shared.util.Futures.incomplete();
                       const k = reads++;
+                      // a stream that has ended answers nothing more after a while, so a reader that keeps
+                      // asking waits rather than eats the browser's memory
+                      if (endAt >= 0 && k >= endAt + 1000)
+                        return f;
                       answer(() => {
                         if (k == failAt)
                           return f.completeExceptionally(java.lang.Throwable.of(new Error('read ' + k + ' failed')));
