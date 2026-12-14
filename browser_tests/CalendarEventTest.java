@@ -20,6 +20,18 @@ public class CalendarEventTest {
     static final String WHERE = "Room 2, upstairs";
     static final String LINK = "https://example.com/agenda_(draft)";
 
+    /** What blocks finds of Week's titles, once it finds them shown or after 10 s: FullCalendar places
+     *  its blocks again once it has measured its slots, and a slow engine can be seen before. */
+    static Object weekTitles(WebDriver d, String blocks) {
+        long end = System.currentTimeMillis() + 10_000;
+        Object titles = CalendarApp.inFrame(d, blocks, TITLE);
+        while (! "shown".equals(titles) && System.currentTimeMillis() < end) {
+            WebDriver.sleep(250);
+            titles = CalendarApp.inFrame(d, blocks, TITLE);
+        }
+        return titles;
+    }
+
     public static void main(String[] args) throws Exception {
         try {
             run(args);
@@ -250,15 +262,16 @@ public class CalendarEventTest {
                     + "let fifty = block('Fifty minutes'), short = fifty.querySelector('.pg-event-title').clientHeight;"
                     + "return line >= 17 && time && short >= 12 && fifty.classList.contains('pg-short') ? 'shown'"
                     + "  : 'an hour ' + line + 'px' + (time ? '' : ' without its time') + ', fifty minutes ' + short + 'px';";
-            Object titles = CalendarApp.inFrame(d, blocks, TITLE);
+            Object titles = weekTitles(d, blocks);
             if (! "shown".equals(titles))
                 throw new AssertionError("Week should show an hour's time and a line of its title, and a shorter entry's title: " + titles);
             // the theme's half hour is smaller in a narrower Week
             String week = "document.querySelector('" + CalendarApp.FRAME + "')";
             d.script(week + ".style.maxWidth = '800px'; return 1;");
             CalendarApp.waitInFrame(d, "the frame to be 800px wide", "window.innerWidth === 800", 20_000);
+            // the wide Week's layout, there for a moment yet, would pass
             WebDriver.sleep(1000);
-            titles = CalendarApp.inFrame(d, blocks, TITLE);
+            titles = weekTitles(d, blocks);
             d.script(week + ".style.maxWidth = ''; return 1;");
             if (! "shown".equals(titles))
                 throw new AssertionError("A Week 800px wide should show an hour's time and a line of its title, and a shorter entry's title: " + titles);
