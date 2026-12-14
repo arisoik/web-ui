@@ -1,4 +1,6 @@
 import java.nio.file.*;
+import java.time.*;
+import java.time.format.*;
 import java.util.*;
 
 /** The calendar on a screen too short to hold its bars and a grid at once, as a phone on its side
@@ -6,7 +8,8 @@ import java.util.*;
  *  other.
  *
  *  So there the view takes the height of the screen, Month what its six weeks need, and the page
- *  scrolls the bars away above it. A pull down then refreshes only from the top of the page.
+ *  scrolls the bars away above it. A pull down then refreshes only from the top of the page, and
+ *  what is placed on the page beside an entry or a day closes when the page scrolls under it.
  *
  *  Usage: java -cp ../server/Peergos.jar CalendarShortScreenTest.java [engine] [url]
  */
@@ -36,6 +39,31 @@ public class CalendarShortScreenTest {
                 + "return {screen: innerHeight, top: Math.round(view.top), bottom: Math.round(view.bottom),"
                 + "    names: Math.round(document.querySelector('#calendar [role=\"columnheader\"]').getBoundingClientRect().top),"
                 + "    week: Math.round(Math.min(...weeks))};");
+    }
+
+    /** A mouse click at a point in the app's frame. Firefox's driver takes it in the frame; the others
+     *  take it on the page, where the frame is, and pass it in. */
+    static void realClick(WebDriver d, List<?> inFrame) {
+        double x = ((Number) inFrame.get(0)).doubleValue(), y = ((Number) inFrame.get(1)).doubleValue();
+        boolean fromFrame = d instanceof MarionetteDriver;
+        if (fromFrame) {
+            d.switchToFrame(CalendarApp.FRAME);
+        } else {
+            List<?> frame = (List<?>) d.script("const f = document.querySelector(arguments[0]);"
+                    + " const b = f.getBoundingClientRect(); return [b.left + f.clientLeft, b.top + f.clientTop];", CalendarApp.FRAME);
+            x += ((Number) frame.get(0)).doubleValue();
+            y += ((Number) frame.get(1)).doubleValue();
+        }
+        try {
+            d.performActions(List.of(Map.of("type", "pointer", "id", "mouse", "parameters", Map.of("pointerType", "mouse"),
+                    "actions", List.of(
+                            Map.of("type", "pointerMove", "origin", "viewport", "duration", 0, "x", Math.round(x), "y", Math.round(y)),
+                            Map.of("type", "pointerDown", "button", 0),
+                            Map.of("type", "pointerUp", "button", 0)))));
+        } finally {
+            if (fromFrame)
+                d.switchToTop();
+        }
     }
 
     static long n(Map<String, Object> shown, String key) {
@@ -71,6 +99,54 @@ public class CalendarShortScreenTest {
             if (n(month, "week") < 45 || n(month, "bottom") - n(month, "top") < 350)
                 throw new AssertionError("A week of Month needs room for a date and what is under it: " + month);
             System.out.println("  ok   Month keeps its weeks tall enough to read: " + month);
+
+            // An entry's details, a menu and a day's "+N" list are placed on the page, so a scroll of the
+            // column closes them. Closing the list gives the focus back to its "+N", in the first week here and
+            // off the screen once scrolled, which the browser would bring back: the column keeps its place.
+            LocalDate first = LocalDate.now().withDayOfMonth(1);
+            String dir = CalendarApp.directoryOf(d, user) + "/" + first.getYear() + "/" + first.getMonthValue();
+            for (int i = 0; i <= 6; i++) {
+                LocalDate on = i == 0 ? first.plusDays(1) : first;
+                CalendarApp.write(d, dir, "short-" + i + ".ics", String.join("\r\n", "BEGIN:VCALENDAR", "VERSION:2.0",
+                        "PRODID:-//browser test//EN", "BEGIN:VEVENT", "UID:short-" + i, "DTSTAMP:20260101T090000Z",
+                        "DTSTART;VALUE=DATE:" + on.format(DateTimeFormatter.BASIC_ISO_DATE),
+                        "DTEND;VALUE=DATE:" + on.plusDays(1).format(DateTimeFormatter.BASIC_ISO_DATE),
+                        "SUMMARY:" + (i == 0 ? "Alone" : "Crowd " + i), "END:VEVENT", "END:VCALENDAR", ""));
+            }
+            CalendarEmptyTest.refresh(d);
+            String more = "Array.from(document.querySelectorAll('#calendar [role=\"gridcell\"] *'))"
+                    + ".find(e => e.children.length === 0 && /^\\+\\s?\\d/.test(e.textContent.trim()))";
+            String list = "document.querySelector('[id^=\"fc:\"][id*=\":popover-\"]')";
+            String column = "document.getElementById('main-column')";
+            CalendarApp.waitInFrame(d, "a day with more than it shows", more, 30_000);
+            CalendarApp.inFrame(d, column + ".scrollTop = 0; return 1;");
+            WebDriver.sleep(500);
+            CalendarApp.openPopover(d, "Alone");
+            CalendarApp.inFrame(d, column + ".scrollTop = 40; return 1;");
+            CalendarApp.waitInFrame(d, "a scroll to close the details",
+                    "!document.getElementById('event-popover').classList.contains('open')", 10_000);
+            CalendarApp.inFrame(d, column + ".scrollTop = 0; return 1;");
+            WebDriver.sleep(500);
+            CalendarApp.inFrame(d, "document.getElementById('toolbar-add-button').click(); return 1;");
+            CalendarApp.waitInFrame(d, "the + menu", "!!document.querySelector('.calendar-menu.open')", 10_000);
+            CalendarApp.inFrame(d, column + ".scrollTop = 40; return 1;");
+            CalendarApp.waitInFrame(d, "a scroll to close the + menu", "!document.querySelector('.calendar-menu.open')", 10_000);
+            CalendarApp.inFrame(d, column + ".scrollTop = 0; return 1;");
+            WebDriver.sleep(500);
+            // a real click, which focuses the "+N" as a tap does
+            CalendarApp.inFrame(d, more + ".scrollIntoView({block: 'center'}); return 1;");
+            WebDriver.sleep(500);
+            realClick(d, (List<?>) CalendarApp.inFrame(d, "const b = " + more + ".getBoundingClientRect();"
+                    + " return [b.left + b.width / 2, b.top + b.height / 2];"));
+            CalendarApp.waitInFrame(d, "the list of the day's entries", list, 10_000);
+            CalendarApp.inFrame(d, column + ".scrollTop = " + column + ".scrollHeight; return 1;");
+            CalendarApp.waitInFrame(d, "a scroll to close the list", "!" + list, 10_000);
+            WebDriver.sleep(500);
+            long back = ((Number) CalendarApp.inFrame(d, "const c = " + column + ";"
+                    + "return Math.round(c.scrollHeight - c.clientHeight - c.scrollTop);")).longValue();
+            if (back > 1)
+                throw new AssertionError("Closing the \"+N\" list should leave the column where it was scrolled to, not " + back + "px back");
+            System.out.println("  ok   a scroll of the column closes the details, a menu and the \"+N\" list, and keeps its place");
 
             // A drag down from the top of everything refreshes. With the page scrolled, as it is now,
             // the same drag is the way back up to the bars. Touches the browser lets a script make.
