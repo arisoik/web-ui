@@ -154,6 +154,37 @@ public class CalendarShortScreenTest {
                     "Math.round(" + column + ".scrollTop) === Math.min(100, " + column + ".scrollHeight - " + column + ".clientHeight)", 5_000);
             System.out.println("  ok   a scroll of the column closes the details, a menu and the \"+N\" list, and keeps its place");
 
+            // Details the app opens itself, as for a reminder tapped on the phone, stand by their entry: one in
+            // the month's last week is brought into the column first, and that scroll leaves them open.
+            LocalDate last = first.plusMonths(1).minusDays(1);
+            CalendarApp.write(d, dir, "short-last.ics", String.join("\r\n", "BEGIN:VCALENDAR", "VERSION:2.0",
+                    "PRODID:-//browser test//EN", "BEGIN:VEVENT", "UID:short-last", "DTSTAMP:20260101T090000Z",
+                    "DTSTART;VALUE=DATE:" + last.format(DateTimeFormatter.BASIC_ISO_DATE),
+                    "DTEND;VALUE=DATE:" + last.plusDays(1).format(DateTimeFormatter.BASIC_ISO_DATE),
+                    "SUMMARY:Last", "END:VEVENT", "END:VCALENDAR", ""));
+            CalendarEmptyTest.refresh(d);
+            String chip = "document.querySelector('[data-search-event-id=\"short-last\"]')";
+            CalendarApp.waitInFrame(d, "the month's last entry", chip, 30_000);
+            CalendarApp.inFrame(d, column + ".scrollTop = 0; return 1;");
+            WebDriver.sleep(500);
+            if (Boolean.TRUE.equals(CalendarApp.inFrame(d, "return " + chip + ".getBoundingClientRect().top < "
+                    + column + ".getBoundingClientRect().bottom;")))
+                throw new IllegalStateException("The month's last week should start below the screen");
+            d.script("document.querySelector(arguments[0]).contentWindow.postMessage({type: 'showEntry', id: 'short-last',"
+                    + " at: new Date(arguments[1], arguments[2] - 1, arguments[3]).getTime()}, '*'); return 1;",
+                    CalendarApp.FRAME, last.getYear(), last.getMonthValue(), last.getDayOfMonth());
+            CalendarApp.waitInFrame(d, "the details the host asked for",
+                    "document.getElementById('event-popover').classList.contains('open')", 10_000);
+            WebDriver.sleep(1000);
+            Object placed = CalendarApp.inFrame(d, "const c = " + column + ".getBoundingClientRect(), e = " + chip
+                    + ".getBoundingClientRect(), open = document.getElementById('event-popover').classList.contains('open');"
+                    + "return open && e.top >= c.top && e.bottom <= c.bottom ? 'shown'"
+                    + " : JSON.stringify({open: open, column: [c.top, c.bottom], entry: [e.top, e.bottom]});");
+            if (! "shown".equals(placed))
+                throw new AssertionError("Details the host opens should stay open by their entry, on the screen: " + placed);
+            CalendarApp.inFrame(d, "hideEventPopover(); return 1;");
+            System.out.println("  ok   details the app opens itself bring their entry into the column");
+
             // A drag down from the top of everything refreshes. With the page scrolled, as it is now,
             // the same drag is the way back up to the bars. Touches the browser lets a script make.
             String drag = GridSelectionTest.touchHelpers()

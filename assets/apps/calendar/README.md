@@ -53,8 +53,10 @@ and a grid do not fit at once. The view is then one screen tall, Month at least
 350px, and the main column scrolls the bars away above it. Every view but Month
 has a scroller of its own, which takes a drag first: the column scrolls from
 the bars, or once that scroller is at its end. Pull to refresh counts the
-column's scroll as it does theirs, and an entry's details and a day's "+N"
-list, which are placed on the page, close when the column scrolls.
+column's scroll as it does theirs. An entry's details, a day's "+N" list and
+a menu, which are placed on the page, close when the column scrolls; details
+the app opens itself, from a search, a link or a reminder, first scroll their
+entry into view.
 
 The rest of the chrome is opaque. Breezy's neutral surfaces are alpha
 overlays (2-20% black or white) and its faint foreground a pale grey, which

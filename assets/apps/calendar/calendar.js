@@ -2104,6 +2104,21 @@ function jumpToSearchResult(ev, jumpDate) {
     openPopoverNear(ev.id, jumpDate);
 }
 
+// A scroll of the column the app made itself, to show the entry whose details it opens, which
+// the column's scroll listener lets be.
+let columnScrolledTo = null;
+
+// On a short screen most of Month is below the column's fold, and details the app opens itself -
+// from a search, a link or a reminder - are placed by their entry, so it is brought into view.
+function bringIntoColumn(el) {
+    let column = document.getElementById('main-column');
+    let box = el.getBoundingClientRect(), view = column.getBoundingClientRect();
+    if (box.top >= view.top && box.bottom <= view.bottom) return;
+    let before = column.scrollTop;
+    column.scrollTop = before + (box.top + box.bottom) / 2 - (view.top + view.bottom) / 2;
+    if (column.scrollTop !== before) columnScrolledTo = column.scrollTop;
+}
+
 // Opens the occurrence nearest the date asked for, on the chip the grid drew for it. Says
 // whether it found one: a grid that has not drawn that day yet has nothing to hang a
 // popover off.
@@ -2114,6 +2129,7 @@ function openPopoverNear(id, at) {
         }, null) || calendar.getEventById(id);
     let anchorEl = findEventAnchorEl(id);
     if (!instance || !anchorEl) return false;
+    bringIntoColumn(anchorEl);
     showEventPopover(instance, anchorEl);
     return true;
 }
@@ -4014,6 +4030,9 @@ calendarListEl.addEventListener('scroll', function () {
 // the focus back to what opened it, which the browser would scroll back into
 // view: the column stays where the scroll put it.
 document.getElementById('main-column').addEventListener('scroll', function () {
+    let own = columnScrolledTo !== null && this.scrollTop === columnScrolledTo;
+    columnScrolledTo = null;
+    if (own) return;
     let details = popover.classList.contains('open');
     let menu = document.querySelector('.calendar-menu.open');
     let more = document.querySelector('[id^="fc:"][id*=":popover-"] button');
