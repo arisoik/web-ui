@@ -49,7 +49,7 @@ short; on a phone the event and task editors take the whole screen. Every
 flashes through `:active` instead - touch has no pointer to leave, so an
 unguarded hover stays lit until something else is tapped.
 
-Below 700px wide (`PHONE_QUERY`) the layout is a phone's: one row of ☰, the
+At most 700px wide (`PHONE_QUERY`) the layout is a phone's: one row of ☰, the
 range, search, + and ⋯ over the arrows, Today and a menu of views; 3 days in
 place of Week; Agenda to start with; an entry's details in a sheet across the
 bottom, modal as the dialogs are. The host may lay the frame out after the app
