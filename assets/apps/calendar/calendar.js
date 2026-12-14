@@ -432,6 +432,8 @@ let pendingScopeAction = 'edit';
 let popoverEvent = null;
 // What had the keyboard before the phone's sheet took it, to hand it back.
 let popoverOpener = null;
+// When the host was last asked to open a link from the details.
+let linkAskedAt = 0;
 
 function setInputMode(allDay) {
     startTimeInput.style.display = allDay ? 'none' : '';
@@ -1151,7 +1153,8 @@ function exportEventAsIcs(ev) {
 // mailto: can't carry an attachment - sends a plain-text summary instead
 // of the .ics file.
 function emailEventBody(ev) {
-    let lines = [formatPopoverTime(ev)];
+    // the no-break spaces and word joiner are for the details' own line breaks
+    let lines = [formatPopoverTime(ev).replace(/\u2060/g, '').replace(/\s/g, ' ')];
     if (ev.extendedProps.recur) lines.push(describeRecur(ev.extendedProps.recur));
     if (ev.extendedProps.location) lines.push(ev.extendedProps.location);
     if (ev.extendedProps.description) lines.push('', ev.extendedProps.description);
@@ -1217,8 +1220,9 @@ emailChoiceBackdrop.addEventListener('click', function (e) {
 // this frame runs in lets it open neither a window nor another app.
 function emailEventAsMailto(ev) {
     let body = emailEventBody(ev);
-    copyText(ev.title + '\n' + body);
-    showToast('Event details copied');
+    copyText(ev.title + '\n' + body).then(function (copied) {
+        if (copied) showToast('Event details copied');
+    });
     hostSend({ type: 'openMail', subject: ev.title, body: body });
 }
 
@@ -1699,7 +1703,9 @@ function fillWithLinks(el, text) {
         link.rel = 'noopener noreferrer';
         // this frame may open no windows; the host asks first, then opens it
         link.addEventListener('click', function (e) {
-            if (hostSend({ type: 'openLink', url: url })) e.preventDefault();
+            if (!hostSend({ type: 'openLink', url: url })) return;
+            e.preventDefault();
+            linkAskedAt = Date.now();
         });
         el.appendChild(link);
         last = match.index + url.length;
@@ -3923,11 +3929,12 @@ document.addEventListener('click', function (e) {
 // A click on the page around this app - the host's own chrome - never reaches
 // this document, so menus, search results and the popover would sit open
 // behind it. Losing the window is that click, as far as they are concerned.
-// Dialogs are left alone: they hold work in progress.
+// Dialogs are left alone: they hold work in progress. So are the details whose
+// link the host is asking about: its question is what took the window.
 window.addEventListener('blur', function () {
     closeAllCalendarMenus();
     closeSearchResults();
-    if (popover.classList.contains('open')) hideEventPopover();
+    if (popover.classList.contains('open') && Date.now() - linkAskedAt > 1000) hideEventPopover();
 });
 
 // The mobile drawer is two elements moving together (#sidebar itself
@@ -3954,8 +3961,9 @@ function closeTopmostOverlay() {
     // Details opened from the "+N" list go with it, as Escape already takes both.
     else if (popover.classList.contains('open')) { hideEventPopover(); closeMoreList(); }
     else if (document.querySelector('.pg-more-list:not([hidden])')) closeMoreList();
-    // The results and the phone's unfolded search go in one press: Android
-    // ignores a second Back armed from inside the first (see popstate below).
+    // The results and the phone's unfolded search go in one press. A second
+    // would need the entry popstate arms below for what is still open, and
+    // Android skips an entry pushed with no tap behind it.
     else if (searchResults.classList.contains('open')) { closeSearchResults(); foldSearch(); }
     else if (document.querySelector('.calendar-menu.open')) closeAllCalendarMenus();
     else if (utilityBar.classList.contains('searching')) foldSearch();
@@ -3987,8 +3995,9 @@ function anyOverlayOpen() {
 }
 
 // FullCalendar's "+N" list has no close of its own to call, only its button,
-// and leaves the page a moment after that is pressed. Hidden at once, it no
-// longer counts as open to a Back that is deciding whether to arm another.
+// and leaves the page a moment after that is pressed. Marked hidden at once -
+// the theme goes on drawing it till then - it no longer counts as open to a
+// Back that is deciding whether to arm another.
 function closeMoreList() {
     let list = document.querySelector('.pg-more-list:not([hidden])');
     if (!list) return;
@@ -4077,7 +4086,8 @@ window.addEventListener('popstate', function () {
     // Something can still be open underneath (e.g. the sidebar drawer,
     // which isn't part of the modal-priority chain above) - re-arm so
     // the next back press closes that too, instead of leaving the app
-    // with it still open.
+    // with it still open. Android skips an entry pushed with no tap behind
+    // it, which is why what usually stacks is closed in one press above.
     if (anyOverlayOpen()) armOverlayBackHandling();
 });
 
@@ -4282,8 +4292,9 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
         timeGrid3Day: { type: 'timeGrid', duration: { days: 3 }, eventMaxStack: 1,
             displayEventEnd: false,
             titleFormat: { year: 'numeric', month: 'long', day: 'numeric' } },
-        // Entries that overlap in a column too narrow to share show the first
-        // one whole and a "+N" for the rest, rather than slivers of each.
+        // Entries that overlap show the first one whole and a "+N" for the
+        // rest, rather than slivers of each: a seventh of the window is a
+        // column too narrow to share at most widths.
         timeGridWeek: { eventMaxStack: 1 }
     },
     // "Agenda" is the more familiar name other calendar apps use for
@@ -4302,6 +4313,10 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
     // FullCalendar picks the view a day link opens from the toolbar's
     // buttons, and the phone's toolbar has none (toolbarFor).
     navLinkDayClick: 'timeGridDay',
+    // The same for a week number, and the phone's week is 3 days.
+    navLinkWeekClick: function (date) {
+        calendar.changeView(PHONE_QUERY.matches ? 'timeGrid3Day' : 'timeGridWeek', date);
+    },
     nowIndicator: true,
     // Events are added by the host bridge once Calendar.vue sends `load`.
     eventClass: function (info) {
@@ -4394,6 +4409,7 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
         // twelve grids side by side and has no width to spare.
         calendarEl.dataset.view = arg.view.type;
         phoneTitle.textContent = phoneTitleText(arg.view);
+        phoneTitle.setAttribute('aria-label', phoneTitle.textContent + ', go to date');
         viewMenuLabel.textContent = VIEW_NAMES[arg.view.type] || '';
         viewMenu.querySelectorAll('[data-view]').forEach(function (item) {
             if (item.dataset.view === arg.view.type) item.setAttribute('aria-current', 'true');
@@ -4595,14 +4611,27 @@ calendarEl.addEventListener('keydown', function (e) {
 // window - swaps the toolbar, and Week and 3 days for each other.
 PHONE_QUERY.addEventListener('change', function () {
     closeAllCalendarMenus();
+    closeSearchResults();
     foldSearch();
-    // open details that leave the phone's sheet are a popover again
-    if (!PHONE_QUERY.matches) popover.setAttribute('aria-modal', 'false');
+    // open details were placed for the other layout: a sheet, or beside their entry
+    if (popover.classList.contains('open')) hideEventPopover();
     calendar.setOption('headerToolbar', toolbarFor(PHONE_QUERY.matches));
     makeTitleGotoDate(calendar.view.title);
     let type = calendar.view.type;
     if (PHONE_QUERY.matches && type === 'timeGridWeek') calendar.changeView('timeGrid3Day');
     else if (!PHONE_QUERY.matches && type === 'timeGrid3Day') calendar.changeView('timeGridWeek');
+});
+
+// The host lays the frame out in its own time, and until it has, the frame has
+// no width at all: the app starts as it would on a phone. What the width decides
+// at the start is decided again once the frame is given one; the toolbar follows
+// by the listener above. By innerWidth: Chromium drops that listener's event if
+// the query is read while the window is still being resized.
+if (!window.innerWidth) window.addEventListener('resize', function sized() {
+    if (!window.innerWidth) return;
+    window.removeEventListener('resize', sized);
+    if (window.innerWidth >= 1200) sidebar.classList.remove('collapsed');
+    if (window.innerWidth > MOBILE_BREAKPOINT && calendar.view.type === 'listWeek') calendar.changeView('dayGridMonth');
 });
 
 // A menu on the body stays where it opened, so a change of width - a phone
@@ -4613,6 +4642,8 @@ window.addEventListener('resize', function () {
     if (window.innerWidth === menuWindowWidth) return;
     menuWindowWidth = window.innerWidth;
     closeAllCalendarMenus();
+    // a one-line field in an open dialog wraps anew at the new width
+    document.querySelectorAll('.event-modal-backdrop.open textarea.one-line').forEach(fitOneLine);
 });
 
 phoneTitle.addEventListener('click', function () {

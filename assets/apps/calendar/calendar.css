@@ -167,9 +167,9 @@
   }
 }
 
-/* A block too short for two lines (eventClass in calendar.js) in a narrow
-   column keeps its title; the time is on the axis beside it. Day has room
-   for both. */
+/* A block too short for two lines (eventClass in calendar.js) keeps its
+   title; the time is on the axis beside it. Day's one column has room for
+   both. */
 #calendar:not([data-view="timeGridDay"]) .pg-short .pg-event-time {
   display: none;
 }
@@ -1128,8 +1128,9 @@ body > #view-menu-wrap {
 }
 
 @media (max-width: 700px) {
-  #utility-bar {
-    gap: 2px;
+  /* By its parent, to outweigh the bar's own rule further down. */
+  #main-column > #utility-bar {
+    gap: 4px;
   }
 
   #phone-title {
@@ -1159,6 +1160,12 @@ body > #view-menu-wrap {
 
   #add-menu-wrap {
     order: 3;
+  }
+
+  /* The + is by the right edge here, so its menu hangs leftwards from it. */
+  #add-menu {
+    right: 0;
+    left: auto;
   }
 
   #overflow-menu-wrap {

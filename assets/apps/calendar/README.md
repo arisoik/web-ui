@@ -460,13 +460,14 @@ Gotchas in this version, each of which the code comments point back here for:
   option names from older docs.
 - Clicking a custom `headerToolbar` button throws an uncaught internal
   `refineProps` error in the breezy theme, independent of this app's code.
-  Use a plain button outside FullCalendar's own toolbar.
+  Use a plain button of your own: outside the toolbar, or mounted in it
+  through `toolbarElements` and `domNodes`, as the view menu is.
 - Once you replace the children of `datesSet`'s title heading yourself,
   FullCalendar's vdom stops updating it. Read `arg.view.title`, never the
   heading's own `textContent`.
 - Class-name options (`eventClass`, `eventTimeClass`, `eventTitleClass`,
-  `columnMoreLinkClass`, `popoverClass`)
-  are joined with the theme's own rather than replacing them, so they are how
+  `columnMoreLinkClass`, `popoverClass`) are joined with the theme's own
+  rather than replacing them, so they are how
   the app marks elements whose theme classes are hashed. The skeleton's flex
   utilities carry `!important`, so undoing one (the time grid's "+N" badge)
   needs `!important` too.

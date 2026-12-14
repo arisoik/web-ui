@@ -149,9 +149,22 @@ public class CalendarEventTest {
             WebDriver.sleep(500);
             Object bounded = d.script("let m = window.__mail.join('|');"
                     + "return m.startsWith('mailto:?subject=one%20two&body=a%0D%0Ab%0D%0Axxx') && m.endsWith('x...')"
-                    + "  && m.length < 2200 && ! m.includes('|') ? 'bounded' : m.slice(0, 120) + ' (' + m.length + ')';");
+                    + "  && m.length < 2048 && ! m.includes('|') ? 'bounded' : m.slice(0, 120) + ' (' + m.length + ')';");
             if (! "bounded".equals(bounded))
                 throw new AssertionError("A draft should be bounded in what it says and how often: " + bounded);
+            // The length is the address's own: Greek is six characters a letter there. A cut falls between
+            // characters, and half of a surrogate pair, which no address can carry, is left out.
+            WebDriver.sleep(2100);
+            d.script("window.__mail = []; return 1;");
+            CalendarApp.inFrame(d, "hostSend({type: 'openMail', subject: '\\u03b1'.repeat(100),"
+                    + " body: '\\ud83d' + '\\u03b2 \\u03b3\\n'.repeat(2000)}); return 1;");
+            d.waitForScript("the host to open a draft in Greek", "window.__mail.length > 0", 10_000);
+            Object greek = d.script("let m = window.__mail.join('|'), whole = true;"
+                    + "try { decodeURIComponent(m); } catch (e) { whole = false; }"
+                    + "return m.startsWith('mailto:?subject=' + '%CE%B1'.repeat(50) + '...&body=' + '%CE%B2%20%CE%B3%0D%0A'.repeat(80))"
+                    + "  && m.endsWith('%CE%B3...') && whole && m.length < 2048 ? 'bounded' : m.slice(0, 120) + ' (' + m.length + ')';");
+            if (! "bounded".equals(greek))
+                throw new AssertionError("A draft in Greek should be as long an address as any other, cut between characters: " + greek);
             System.out.println("  ok   Email event as text opens a draft through the host");
 
             // Android's Back is a step back in history here. It closes the "+N" list of a day that
@@ -182,6 +195,52 @@ public class CalendarEventTest {
             CalendarApp.waitInFrame(d, "Back to close the details and take the list under them away",
                     "!document.querySelector('.pg-more-list') && !" + details, 10_000);
             System.out.println("  ok   Back closes the \"+N\" list, alone and under the details of one of its entries");
+
+            // At a phone's width the + is by the right edge, and its menu opens on the screen, not off it;
+            // a week number opens the phone's week, 3 days. The width is what the browser gives: Firefox
+            // goes no narrower than about 500px.
+            int width = ((Number) d.script("return window.outerWidth;")).intValue();
+            int height = ((Number) d.script("return window.outerHeight;")).intValue();
+            d.setWindowRect(400, 800);
+            CalendarApp.waitInFrame(d, "the phone's toolbar",
+                    "window.innerWidth <= 700 && !!document.getElementById('view-menu-button').offsetParent", 20_000);
+            Object menu = CalendarApp.inFrame(d, "let add = document.getElementById('toolbar-add-button'); add.click();"
+                    + "let m = document.getElementById('add-menu').getBoundingClientRect();"
+                    + "let fits = m.width > 0 && m.left >= 0 && m.right <= window.innerWidth"
+                    + "  && document.documentElement.scrollWidth <= window.innerWidth;"
+                    + "add.click();"
+                    + "return fits ? 'fits' : Math.round(m.left) + '..' + Math.round(m.right) + ' of ' + window.innerWidth;");
+            if (! "fits".equals(menu))
+                throw new AssertionError("The + menu should open within a phone's screen: " + menu);
+            CalendarApp.inFrame(d, CalendarApp.click("view-menu-button")
+                    + "document.querySelector('#view-menu [data-view=\"timeGridDay\"]').click(); return 1;");
+            String weekLink = "Array.from(document.querySelectorAll('#calendar [role=\"link\"]'))"
+                    + ".find(e => /^W\\s?\\d+$/.test(e.textContent.trim()))";
+            CalendarApp.waitInFrame(d, "Day and its week number",
+                    "document.getElementById('calendar').dataset.view === 'timeGridDay' && " + weekLink, 10_000);
+            CalendarApp.inFrame(d, weekLink + ".click(); return 1;");
+            CalendarApp.waitInFrame(d, "the week number to open 3 days, as the menu names it",
+                    "document.getElementById('calendar').dataset.view === 'timeGrid3Day'"
+                            + " && document.getElementById('view-menu-label').textContent === '3 days'", 10_000);
+            d.setWindowRect(width, height);
+            CalendarApp.waitInFrame(d, "the wide window again", "window.innerWidth > 700", 20_000);
+            System.out.println("  ok   on a phone the + menu stays on the screen and a week number opens 3 days");
+
+            // The host lays the frame out in its own time, and a frame that starts before it has has no
+            // width at all: the app comes up as it would on a phone. Given its width, it is this wide
+            // window's calendar after all: Month, every view in the toolbar, the calendar list where it fits.
+            String frame = "document.querySelector('" + CalendarApp.FRAME + "')";
+            d.script("let f = " + frame + "; f.style.maxWidth = '0px'; f.src = f.src; return 1;");
+            CalendarApp.waitInFrame(d, "the app to start again in a frame with no width",
+                    "window.innerWidth === 0 && document.getElementById('calendar').dataset.view === 'listWeek'", 60_000);
+            d.script(frame + ".style.maxWidth = ''; return 1;");
+            CalendarApp.waitInFrame(d, "the frame, given its width, to show the month, every view and the calendar list",
+                    "window.innerWidth > 700 && document.getElementById('calendar').dataset.view === 'dayGridMonth'"
+                            + " && ['Year', 'Month', 'Week', 'Day', 'Agenda'].every(name =>"
+                            + "   Array.from(document.querySelectorAll('#calendar button')).some(b => b.textContent.trim() === name))"
+                            + " && document.getElementById('sidebar').classList.contains('collapsed') === (window.innerWidth < 1200)",
+                    20_000);
+            System.out.println("  ok   a frame that starts before the host has sized it is the wide window's calendar once it has");
             System.out.println("PASS");
         } finally {
             if (own != null)
