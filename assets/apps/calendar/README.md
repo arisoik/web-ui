@@ -59,7 +59,7 @@ entry while all of it shows and close once it doesn't, and the others close.
 In Month, details the app opens itself, from a search, a link or a reminder,
 first scroll their entry into view. Details take the keyboard as they open, as
 a Tab through the page would scroll their entry away, and give it back as they
-close.
+close, to their entry if what had it has gone from sight.
 
 The rest of the chrome is opaque. Breezy's neutral surfaces are alpha
 overlays (2-20% black or white) and its faint foreground a pale grey, which

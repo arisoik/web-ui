@@ -1694,6 +1694,9 @@ function showEventPopover(ev, anchorEl) {
     // See .event-popover.has-actions in calendar.css
     popover.classList.toggle('has-actions', anyAction);
 
+    // Details opened over others, as a reminder can, take the outline from their entry
+    let previous = document.querySelector('.fc-event-selected');
+    if (previous) previous.classList.remove('fc-event-selected');
     anchorEl.classList.add('fc-event-selected');
     popover.classList.add('open');
     // On a short screen the column scrolls under the details, and a Tab from them through the
@@ -1712,10 +1715,15 @@ function showEventPopover(ev, anchorEl) {
 }
 
 function hideEventPopover() {
-    if (popover.contains(document.activeElement) && popoverOpener && popoverOpener.isConnected) popoverOpener.focus();
+    let selected = document.querySelector('.fc-event-selected');
+    // The keyboard goes back to what had it, or to the entry once that has gone from sight - a search
+    // result as the search folds - and on a short screen without scrolling the column from the entry.
+    if (popover.contains(document.activeElement) && popoverOpener) {
+        let back = popoverOpener.isConnected && popoverOpener.getClientRects().length ? popoverOpener : selected;
+        if (back) back.focus({ preventScroll: SHORT_SCREEN.matches });
+    }
     popoverOpener = null;
     popoverEvent = null;
-    let selected = document.querySelector('.fc-event-selected');
     if (selected) selected.classList.remove('fc-event-selected');
     popover.classList.remove('open');
 }
@@ -4054,7 +4062,7 @@ document.getElementById('main-column').addEventListener('scroll', function () {
     if (!details && !menu && !more) return;
     let at = this.scrollTop;
     let entry = details ? document.querySelector('.fc-event-selected') : null;
-    if (entry && entry.isConnected && showsInColumn(entry)) positionPopover(entry);
+    if (entry && showsInColumn(entry)) positionPopover(entry);
     else if (details) hideEventPopover();
     if (menu) closeAllCalendarMenus();
     if (more) more.click();
