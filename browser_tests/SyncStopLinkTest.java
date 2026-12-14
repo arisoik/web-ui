@@ -8,7 +8,8 @@ import java.nio.file.*;
  *  more than the folder. A link already deleted elsewhere, which is how a sync is revoked, or one that can't be
  *  reached, still lets the folder stop syncing, and the second says the link is left. A folder renamed in Drive since it
  *  was added loses its link all the same, and so does one whose delete loses a race with another device's write, once
- *  tried again. No file goes on either side.
+ *  tried again; a delete that lost it only after the link went says nothing. The page shows it is busy until the delete
+ *  is done. No file goes on either side.
  *
  *  Usage: java -cp ../server/Peergos.jar SyncStopLinkTest.java [engine] [url]
  */
@@ -151,6 +152,23 @@ public class SyncStopLinkTest {
             check(((Number) d.script("return window.__refused")).intValue() == 2, "deleted on the second try: " + d.script("return window.__refused"));
             check(! errors(d).contains("clips"), "nothing reported for a delete that went on the second try: " + errors(d));
             System.out.println("  ok   a delete that loses a race with another device's write is tried again, and the link goes");
+
+            // the race lost once the link itself has gone: the second try finds nothing to delete, and there is nothing to
+            // report, least of all a link to delete from Share, which would be another device's. The page is busy till then.
+            addFolder(d, "tracks");
+            d.script("const c = window.__sync.context, real = c.deleteSecretLinkFrom; window.__halfway = 0;"
+                    + "c.deleteSecretLinkFrom = function() { c.deleteSecretLinkFrom = real; window.__halfway++;"
+                    + "  const f = peergos.shared.util.Futures.incomplete(), id = c.signer.publicKeyHash.toString();"
+                    + "  const refused = () => f.completeExceptionally(peergos.shared.storage.PointerCasException.fromString('PointerCAS:' + id + ',1,' + id));"
+                    + "  real.apply(c, arguments).thenApply(x => { refused(); return null; }).exceptionally(e => { refused(); return null; }); return f; };"
+                    + "return 1;");
+            stop(d, "tracks");
+            d.waitForScript("the page busy while the link goes", "window.__sync.showSpinner", 10_000);
+            awaitLinks(d, "tracks", "none:");
+            d.waitForScript("the page done with the link", "! window.__sync.showSpinner", 60_000);
+            check(((Number) d.script("return window.__halfway")).intValue() == 1, "one refused delete: " + d.script("return window.__halfway"));
+            check(! errors(d).contains("tracks"), "nothing reported for a link the refused try deleted: " + errors(d));
+            System.out.println("  ok   a delete refused only after its link went says nothing, and the page is busy until it is done");
         } finally {
             if (own != null)
                 own.close();

@@ -908,8 +908,12 @@ module.exports = {
 				.then(() => that.getSyncState())
 				.then(() => {
 					// only once the pair is gone, or the link it still syncs through would be revoked
-					if (! that.syncPairs.some(p => p.label === pair.label))
-						that.deleteSyncLink(pair);
+					if (that.syncPairs.some(p => p.label === pair.label))
+						return;
+					// replacing the folder's keys takes a while, and a page closed meanwhile leaves the link
+					that.spinnerMessage = that.fmt("SYNC.STOPPAIR.DELETING", pair.remotepath);
+					that.showSpinner = true;
+					that.deleteSyncLink(pair).thenApply(() => { that.showSpinner = false; return true; });
 				});
 		},
 
@@ -917,34 +921,34 @@ module.exports = {
 		 *  behind, it stays live and Drive goes on showing it, so it goes with the folder: only that
 		 *  link, and only while it holds just this folder. It is found by its label and its members
 		 *  read from the link itself, as the folder may have been renamed or moved since it was added.
-		 *  One already deleted leaves nothing to do. */
+		 *  One already deleted leaves nothing to do, even after a try that failed: another device writing into
+		 *  the folder can stop its keys being replaced once the link itself has gone. Completes once it is done. */
 		deleteSyncLink(pair, retried) {
 			let that = this;
+			let settled = peergos.shared.util.Futures.incomplete();
 			this.context.getAllSecretLinks().thenCompose(links => {
 				let link = links.toArray([]).find(l => that.linkLabel(that.context.getLinkString(l.getProps())) === pair.label);
-				if (link == null) {
-					// gone after a try that failed: that try got part way, and the folder's keys may not all be new
-					if (retried)
-						that.$toast.error(that.fmt("SYNC.STOPPAIR.LINKLEFT", pair.remotepath), {timeout: false});
+				if (link == null)
 					return that.completed(null);
-				}
 				return that.context.getSecretLinkMembers(link.getProps()).thenCompose(members => {
 					let paths = members.toArray([]).map(m => m.getPath());
 					if (paths.length != 1)
 						return that.completed(null);
 					return that.context.deleteSecretLinkFrom(link.getLabel(), peergos.client.JsUtil.asList(paths));
 				});
-			}).exceptionally(t => {
+			}).thenApply(x => settled.complete(true)).exceptionally(t => {
 				console.log(t);
 				// another device writing into the folder while its keys are replaced stops the update: try once more,
 				// once the pointers this page keeps for 7 s have been read again
 				if (! retried && /PointerCAS|CAS exception|CasException/.test(that.errText(t))) {
-					setTimeout(() => that.deleteSyncLink(pair, true), 8000);
+					setTimeout(() => that.deleteSyncLink(pair, true).thenApply(x => settled.complete(true)), 8000);
 					return null;
 				}
 				that.$toast.error(that.fmt("SYNC.STOPPAIR.LINKLEFT", pair.remotepath), {timeout: false});
+				settled.complete(false);
 				return null;
 			});
+			return settled;
 		},
 
 		/** the part of a link string the sync api calls a pair's label */
