@@ -230,7 +230,7 @@ public class CalendarEventTest {
             System.out.println("  ok   Back closes the \"+N\" list, alone and under the details of one of its entries");
 
             // Week gives a timed block whole lines of its title: an hour has room for one under its time,
-            // and a shorter block shows its title alone. Tomorrow is in this week or the next.
+            // and a shorter block shows its title alone, at any width. Tomorrow is in this week or the next.
             String fifty = "Array.from(document.querySelectorAll('#calendar [data-event-all-day=\"0\"]'))"
                     + ".find(b => b.textContent.indexOf('Fifty minutes') !== -1)";
             CalendarApp.inFrame(d, "Array.from(document.querySelectorAll('#calendar [role=\"tab\"]'))"
@@ -241,14 +241,26 @@ public class CalendarEventTest {
                 CalendarApp.nextPeriod(d);
                 CalendarApp.waitInFrame(d, "tomorrow in the week after", "!!" + fifty, 30_000);
             }
-            Object titles = CalendarApp.inFrame(d, "let title = text => Array.from(document.querySelectorAll('#calendar [data-event-all-day=\"0\"]'))"
-                    + "  .find(b => b.textContent.indexOf(text) !== -1).querySelector('.pg-event-title');"
-                    + "let hour = title(arguments[0]), style = getComputedStyle(hour);"
-                    + "let line = hour.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);"
-                    + "let short = title('Fifty minutes').clientHeight;"
-                    + "return line >= 17 && short >= 12 ? 'shown' : 'an hour ' + line + 'px, fifty minutes ' + short + 'px';", TITLE);
+            String blocks = "let block = text => Array.from(document.querySelectorAll('#calendar [data-event-all-day=\"0\"]'))"
+                    + "  .find(b => b.textContent.indexOf(text) !== -1);"
+                    + "let hour = block(arguments[0]), title = hour.querySelector('.pg-event-title'), style = getComputedStyle(title);"
+                    + "let line = title.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);"
+                    + "let time = getComputedStyle(hour.querySelector('.pg-event-time')).display !== 'none';"
+                    + "let fifty = block('Fifty minutes'), short = fifty.querySelector('.pg-event-title').clientHeight;"
+                    + "return line >= 17 && time && short >= 12 && fifty.classList.contains('pg-short') ? 'shown'"
+                    + "  : 'an hour ' + line + 'px' + (time ? '' : ' without its time') + ', fifty minutes ' + short + 'px';";
+            Object titles = CalendarApp.inFrame(d, blocks, TITLE);
             if (! "shown".equals(titles))
-                throw new AssertionError("Week should show a line of an hour's title, and a shorter entry's title: " + titles);
+                throw new AssertionError("Week should show an hour's time and a line of its title, and a shorter entry's title: " + titles);
+            // the theme's half hour is smaller in a narrower Week
+            String week = "document.querySelector('" + CalendarApp.FRAME + "')";
+            d.script(week + ".style.maxWidth = '800px'; return 1;");
+            CalendarApp.waitInFrame(d, "the frame to be 800px wide", "window.innerWidth === 800", 20_000);
+            WebDriver.sleep(1000);
+            titles = CalendarApp.inFrame(d, blocks, TITLE);
+            d.script(week + ".style.maxWidth = ''; return 1;");
+            if (! "shown".equals(titles))
+                throw new AssertionError("A Week 800px wide should show an hour's time and a line of its title, and a shorter entry's title: " + titles);
             CalendarApp.monthView(d);
             System.out.println("  ok   Week shows the title of an hour and of fifty minutes");
 
@@ -309,21 +321,25 @@ public class CalendarEventTest {
             }
             System.out.println("  ok   a frame that starts before the host has sized it is the wide window's calendar once it has");
 
-            // Used before it is given its width, it stays as it was left.
-            d.script(frame + ".style.maxWidth = '300px'; return 1;");
-            CalendarApp.waitInFrame(d, "the frame to be 300px wide", "window.innerWidth === 300", 20_000);
-            CalendarApp.inFrame(d, "window.pgBefore = true; return 1;");
-            d.script("let f = " + frame + "; f.src = f.src; return 1;");
-            CalendarApp.waitInFrame(d, "the app to start again in a frame 300px wide",
-                    "!window.pgBefore && window.innerWidth === 300 && document.getElementById('calendar').dataset.view === 'listWeek'", 60_000);
-            CalendarApp.inFrame(d, "document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); return 1;");
-            d.script(frame + ".style.maxWidth = ''; return 1;");
-            CalendarApp.waitInFrame(d, "the frame to be given its width", "window.innerWidth > 700", 20_000);
-            WebDriver.sleep(1500);
-            Object left = CalendarApp.inFrame(d, "return document.getElementById('calendar').dataset.view;");
-            if (! "listWeek".equals(left))
-                throw new AssertionError("A calendar used before the frame had its width should stay as it was left: " + left);
-            System.out.println("  ok   a calendar used before the host has sized its frame stays as it was left");
+            // Used, or turned as a phone is, before it is given its width, it stays as it was left.
+            for (String use : new String[] {"document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))",
+                    "window.dispatchEvent(new Event('orientationchange'))"}) {
+                d.script(frame + ".style.maxWidth = '300px'; return 1;");
+                CalendarApp.waitInFrame(d, "the frame to be 300px wide", "window.innerWidth === 300", 20_000);
+                CalendarApp.inFrame(d, "window.pgBefore = true; return 1;");
+                d.script("let f = " + frame + "; f.src = f.src; return 1;");
+                CalendarApp.waitInFrame(d, "the app to start again in a frame 300px wide",
+                        "!window.pgBefore && window.innerWidth === 300 && document.getElementById('calendar').dataset.view === 'listWeek'", 60_000);
+                CalendarApp.inFrame(d, use + "; return 1;");
+                d.script(frame + ".style.maxWidth = ''; return 1;");
+                CalendarApp.waitInFrame(d, "the frame to be given its width", "window.innerWidth > 700", 20_000);
+                WebDriver.sleep(1500);
+                Object left = CalendarApp.inFrame(d, "return document.getElementById('calendar').dataset.view;");
+                if (! "listWeek".equals(left))
+                    throw new AssertionError("A calendar used or turned before the frame had its width should stay as it was left,"
+                            + " after " + use + ": " + left);
+            }
+            System.out.println("  ok   a calendar used or turned before the host has sized its frame stays as it was left");
             System.out.println("PASS");
         } finally {
             if (own != null)

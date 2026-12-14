@@ -1790,7 +1790,7 @@ function showEventPopover(ev, anchorEl) {
     // On a phone the details are a sheet over the page, modal as the dialogs
     // are: the keyboard goes into it and stays there until it closes, so
     // nothing it reaches is hidden under it (WCAG 2.4.11).
-    let sheet = PHONE_QUERY.matches;
+    let sheet = PHONE_NOW.matches;
     popover.setAttribute('aria-modal', String(sheet));
     if (sheet) {
         if (!popover.contains(document.activeElement)) popoverOpener = document.activeElement;
@@ -2773,7 +2773,7 @@ function showDateText(input) {
     // a year typed past four digits is no date yet
     let date = input.value ? dateFromInputValue(input.value) : null;
     text.textContent = date && !isNaN(date) ? YEAR_DATE_FORMAT.format(date) : '';
-    input.parentElement.classList.toggle('has-date', !!input.value);
+    input.parentElement.classList.toggle('has-date', !!text.textContent);
 }
 
 document.querySelectorAll('.date-field input').forEach(function (input) {
@@ -3836,6 +3836,9 @@ searchClearButton.addEventListener('click', function () {
 // 700px)`), sidebar is an off-canvas drawer; above it, a collapsing column.
 let MOBILE_BREAKPOINT = 700;
 let PHONE_QUERY = window.matchMedia('(max-width: ' + MOBILE_BREAKPOINT + 'px)');
+// Chromium drops a list's change event if its matches is read between a resize
+// and the next frame, so reads outside the listeners below go to a second list.
+let PHONE_NOW = window.matchMedia(PHONE_QUERY.media);
 
 // The calendar list is open beside the grid wherever both fit - a month still
 // has 130px a day at 1200px with it open - and starts closed below that.
@@ -4321,7 +4324,7 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
     navLinkDayClick: 'timeGridDay',
     // The same for a week number, and the phone's week is 3 days.
     navLinkWeekClick: function (date) {
-        calendar.changeView(PHONE_QUERY.matches ? 'timeGrid3Day' : 'timeGridWeek', date);
+        calendar.changeView(PHONE_NOW.matches ? 'timeGrid3Day' : 'timeGridWeek', date);
     },
     nowIndicator: true,
     // Events are added by the host bridge once Calendar.vue sends `load`.
@@ -4329,8 +4332,8 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
         let kind = info.event.extendedProps.isTask
             ? (info.event.extendedProps.completed ? 'fc-task fc-task-done' : 'fc-task')
             : (info.event.extendedProps.status === 'cancelled' ? 'fc-event-cancelled' : '');
-        // A block too short for two lines keeps its title and, in a narrow
-        // column, drops its time (calendar.css) rather than run both out of it.
+        // A block too short for two lines keeps its title and drops its time,
+        // which the axis beside it shows, but in Day (calendar.css).
         return info.isShort ? kind + ' pg-short' : kind;
     },
     // Breezy's own classes are hashed; these are the app's.
@@ -4338,8 +4341,11 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
     eventTitleClass: 'pg-event-title',
     columnMoreLinkClass: 'pg-more',
     popoverClass: 'pg-more-list',
-    // A quarter of an hour is 16px of grid; its block is drawn tall enough for
-    // a line of title inside the theme's 4px insets.
+    // The theme's half hour is 29px in a narrow Week and 33px in a wide one:
+    // 33 at every width keeps an hour at 66px, and the short form below it.
+    slotMinHeight: 33,
+    // A quarter of an hour is 16.5px of grid; its block is drawn tall enough
+    // for a line of title inside the theme's 4px insets.
     eventMinHeight: 24,
     // Under an hour a block has no room for a line of title below its time,
     // so it takes the one-line form (the theme draws it up to 50px).
@@ -4634,9 +4640,8 @@ PHONE_QUERY.addEventListener('change', function () {
 // The host lays the frame out in its own time, and until it has, the frame has
 // no width, or less than it will: the app starts as it would on a phone. What
 // the width decides at the start is decided again once the frame is wider than
-// a phone, unless the calendar has been used by then. By the query's own event,
-// as the toolbar is: Chromium can miss the resize, and drops this event if the
-// query is read in a resize listener.
+// a phone, unless the calendar has been used or the phone turned by then. By
+// the query's own event, so the view goes with the toolbar.
 if (PHONE_QUERY.matches) {
     let sized = function () {
         if (PHONE_QUERY.matches) return;
@@ -4648,10 +4653,13 @@ if (PHONE_QUERY.matches) {
         PHONE_QUERY.removeEventListener('change', sized);
         window.removeEventListener('pointerdown', used, true);
         window.removeEventListener('keydown', used, true);
+        window.removeEventListener('orientationchange', used);
     };
     PHONE_QUERY.addEventListener('change', sized);
     window.addEventListener('pointerdown', used, true);
     window.addEventListener('keydown', used, true);
+    // a phone turned is no frame sized late
+    window.addEventListener('orientationchange', used);
 }
 
 // A menu on the body stays where it opened, so a change of width - a phone
@@ -4707,7 +4715,7 @@ searchInput.addEventListener('blur', function () {
 });
 
 popover.addEventListener('keydown', function (e) {
-    if (e.key === 'Tab' && PHONE_QUERY.matches) keepTabIn(e, popover);
+    if (e.key === 'Tab' && PHONE_NOW.matches) keepTabIn(e, popover);
 });
 
 popoverCopyLocationButton.addEventListener('click', function () {
