@@ -4011,15 +4011,14 @@ calendarListEl.addEventListener('scroll', function () {
 // with it from beside its details, and a day from under its "+N" list. Both
 // are placed on the page, as a menu moved to the body is, so they close. The
 // list is FullCalendar's, named by it, and its first button is the one that
-// closes it. That hands the focus back to the day's "+N", which the browser
+// closes it. Closing hands the focus back to what opened it, which the browser
 // would scroll back into view: the column stays where the scroll put it.
 document.getElementById('main-column').addEventListener('scroll', function () {
+    let at = this.scrollTop;
     if (popover.classList.contains('open')) hideEventPopover();
     if (document.querySelector('.calendar-menu.open')) closeAllCalendarMenus();
     let more = document.querySelector('[id^="fc:"][id*=":popover-"] button');
-    if (!more) return;
-    let at = this.scrollTop;
-    more.click();
+    if (more) more.click();
     this.scrollTop = at;
 });
 
