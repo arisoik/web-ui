@@ -130,6 +130,19 @@ public class CalendarEventTest {
                     TITLE, WHERE);
             if (! "draft".equals(draft))
                 throw new AssertionError("The host should open one draft, to nobody, with the entry's details: " + draft);
+            // Whatever the frame sends, the draft has one line of subject, the line breaks RFC 6068 asks for
+            // and a length a mail app takes, and a second one asked for straight after is not opened.
+            WebDriver.sleep(2100);
+            d.script("window.__mail = []; return 1;");
+            CalendarApp.inFrame(d, "hostSend({type: 'openMail', subject: 'one\\r\\ntwo', body: 'a\\nb\\n' + 'x'.repeat(5000)});"
+                    + "hostSend({type: 'openMail', subject: 'second', body: 'second'}); return 1;");
+            d.waitForScript("the host to open a second draft", "window.__mail.length > 0", 10_000);
+            WebDriver.sleep(500);
+            Object bounded = d.script("let m = window.__mail.join('|');"
+                    + "return m.startsWith('mailto:?subject=one%20two&body=a%0D%0Ab%0D%0Axxx') && m.endsWith('x...')"
+                    + "  && m.length < 2200 && ! m.includes('|') ? 'bounded' : m.slice(0, 120) + ' (' + m.length + ')';");
+            if (! "bounded".equals(bounded))
+                throw new AssertionError("A draft should be bounded in what it says and how often: " + bounded);
             System.out.println("  ok   Email event as text opens a draft through the host");
 
             // Android's Back is a step back in history here. It closes the "+N" list of a day that
@@ -150,13 +163,15 @@ public class CalendarEventTest {
             CalendarApp.inFrame(d, more + ".click(); return 1;");
             CalendarApp.waitInFrame(d, "the list of the day's entries", list, 10_000);
             CalendarApp.inFrame(d, "history.back(); return 1;");
-            CalendarApp.waitInFrame(d, "Back to close the list", "!" + list, 10_000);
+            CalendarApp.waitInFrame(d, "Back to take the list away, with no step left to go back over",
+                    "!document.querySelector('.pg-more-list') && !!(history.state && history.state.calendarRoot)", 10_000);
             CalendarApp.inFrame(d, more + ".click(); return 1;");
             CalendarApp.waitInFrame(d, "the list again", list, 10_000);
             CalendarApp.inFrame(d, "document.querySelector('.pg-more-list [data-search-event-id]').click(); return 1;");
             CalendarApp.waitInFrame(d, "the details of an entry in the list", details, 10_000);
             CalendarApp.inFrame(d, "history.back(); return 1;");
-            CalendarApp.waitInFrame(d, "Back to close the details and the list under them", "!" + list + " && !" + details, 10_000);
+            CalendarApp.waitInFrame(d, "Back to close the details and take the list under them away",
+                    "!document.querySelector('.pg-more-list') && !" + details, 10_000);
             System.out.println("  ok   Back closes the \"+N\" list, alone and under the details of one of its entries");
             System.out.println("PASS");
         } finally {

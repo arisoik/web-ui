@@ -123,6 +123,8 @@ module.exports = {
             // An entry a link asked to open, such as a reminder tapped on the phone, held until
             // the frame has been sent the calendars it lives in.
             requestedEntry: null,
+            // When the frame was last given a mail draft: see openMailDraft.
+            lastMailDraft: 0,
             // Both undone in beforeUnmount: the window outlives this view.
             messageListener: null,
             shareRetry: null,
@@ -1460,12 +1462,23 @@ module.exports = {
         this.showConfirm = true;
     },
     // "Email event" as text, for the same reason: a draft in the user's mail app. The address is
-    // written here, with nobody to send it to, so all the frame decides is what the draft says.
+    // written here, with nobody to send it to, so all the frame decides is what the draft says,
+    // and that is kept to what RFC 6068 gives a mailto address: a subject of one line, a body
+    // whose lines end in CRLF, and a length a mail app will take (the app has copied the whole
+    // text). One draft at a time: another asked for within two seconds is not opened.
     // Followed in place, as the secret link dialog's is: Firefox leaves a tab opened for it empty.
     openMailDraft: function(subject, body) {
+        let now = Date.now();
+        if (now - this.lastMailDraft < 2000) return;
+        this.lastMailDraft = now;
+        // by character, so that a cut never lands inside one
+        let cut = function(text, most) {
+            let whole = String(text || ''), chars = Array.from(whole);
+            return chars.length > most ? chars.slice(0, most).join('') + '...' : whole;
+        };
         let link = document.createElement('a');
-        link.href = 'mailto:?subject=' + encodeURIComponent(String(subject || ''))
-            + '&body=' + encodeURIComponent(String(body || ''));
+        link.href = 'mailto:?subject=' + encodeURIComponent(cut(subject, 200).replace(/[\r\n]+/g, ' '))
+            + '&body=' + encodeURIComponent(cut(body, 2000).replace(/\r\n|\r|\n/g, '\r\n'));
         link.click();
     },
     confirmDeleteCalendar: function(calendarName, deleteCalendarFunction, cancelFunction) {
