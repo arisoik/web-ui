@@ -1645,6 +1645,7 @@ let YEAR_DATE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { weekday: 'short', m
 let LONG_DATE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 let PHONE_RANGE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { month: 'short', day: 'numeric' });
 let PHONE_RANGE_YEAR_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { month: 'short', day: 'numeric', year: 'numeric' });
+let PHONE_RANGE_MONTHS_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { month: 'short', year: 'numeric' });
 let TIME_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { hour: 'numeric', minute: '2-digit' });
 
 // A date in a list that spans years, as mail and calendar apps write one: the year only when it is not
@@ -4299,8 +4300,7 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
         // says when it starts; "10:00-12:30" is wider than a phone's column,
         // and its height against the hours says when it ends.
         timeGrid3Day: { type: 'timeGrid', duration: { days: 3 }, eventMaxStack: 1,
-            displayEventEnd: false,
-            titleFormat: { year: 'numeric', month: 'long', day: 'numeric' } },
+            displayEventEnd: false },
         // Entries that overlap show the first one whole and a "+N" for the
         // rest, rather than slivers of each: a seventh of the window is a
         // column too narrow to share at most widths.
@@ -4342,7 +4342,7 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
     columnMoreLinkClass: 'pg-more',
     popoverClass: 'pg-more-list',
     // The theme's half hour is 29px in a narrow Week and 33px in a wide one:
-    // 33 at every width keeps an hour at 66px, and the short form below it.
+    // 33 at every width keeps an hour at 66px or more, and the short form below it.
     slotMinHeight: 33,
     // A quarter of an hour is 16.5px of grid; its block is drawn tall enough
     // for a line of title inside the theme's 4px insets.
@@ -4426,6 +4426,7 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
         phoneTitle.textContent = phoneTitleText(arg.view);
         phoneTitle.setAttribute('aria-label', phoneTitle.textContent + ', go to date');
         viewMenuLabel.textContent = VIEW_NAMES[arg.view.type] || '';
+        viewMenuButton.setAttribute('aria-label', viewMenuLabel.textContent + ', change view');
         viewMenu.querySelectorAll('[data-view]').forEach(function (item) {
             if (item.dataset.view === arg.view.type) item.setAttribute('aria-current', 'true');
             else item.removeAttribute('aria-current');
@@ -4450,8 +4451,9 @@ function phoneTitleText(view) {
     // currentEnd is the first day after the range
     let last = new Date(view.currentEnd.getTime() - 1);
     let thisYear = new Date().getFullYear();
-    let format = view.currentStart.getFullYear() === thisYear && last.getFullYear() === thisYear
-        ? PHONE_RANGE_FORMAT : PHONE_RANGE_YEAR_FORMAT;
+    // a range across the new year is too long with its days for a phone's title
+    let format = view.currentStart.getFullYear() !== last.getFullYear() ? PHONE_RANGE_MONTHS_FORMAT
+        : (last.getFullYear() === thisYear ? PHONE_RANGE_FORMAT : PHONE_RANGE_YEAR_FORMAT);
     return format.formatRange(view.currentStart, last);
 }
 
@@ -4623,13 +4625,17 @@ calendarEl.addEventListener('keydown', function (e) {
 // --- The phone's header ------------------------------------------------
 // One row of ☰, the range, search, + and ⋯ above one of the arrows, Today and
 // the view (toolbarFor). Crossing the breakpoint - a rotated tablet, a resized
-// window - swaps the toolbar, and Week and 3 days for each other.
+// window - swaps the toolbar, and Week and 3 days for each other. The entry
+// whose details it closes is kept, for a frame sized late (below).
+let shownAtCrossing = null;
 PHONE_QUERY.addEventListener('change', function () {
     closeAllCalendarMenus();
     closeSearchResults();
     foldSearch();
     // open details were placed for the other layout: a sheet, or beside their entry
-    if (popover.classList.contains('open')) hideEventPopover();
+    shownAtCrossing = popover.classList.contains('open') ? popoverEvent : null;
+    if (shownAtCrossing) hideEventPopover();
+    closeMoreList();
     calendar.setOption('headerToolbar', toolbarFor(PHONE_QUERY.matches));
     makeTitleGotoDate(calendar.view.title);
     let type = calendar.view.type;
@@ -4643,23 +4649,26 @@ PHONE_QUERY.addEventListener('change', function () {
 // a phone, unless the calendar has been used or the phone turned by then. By
 // the query's own event, so the view goes with the toolbar.
 if (PHONE_QUERY.matches) {
+    // a phone turned is no frame sized late, whichever of its events comes first
+    let orientation = function () { return screen.orientation ? screen.orientation.type : window.orientation; };
+    let startedAs = orientation();
     let sized = function () {
         if (PHONE_QUERY.matches) return;
         used();
+        if (orientation() !== startedAs) return;
         if (window.innerWidth >= 1200) sidebar.classList.remove('collapsed');
         if (calendar.view.type === 'listWeek') calendar.changeView('dayGridMonth');
+        // an entry the host showed by then, from a link or a reminder, is shown again
+        if (shownAtCrossing) showRequestedEntry(shownAtCrossing.id, shownAtCrossing.start || new Date());
     };
     let used = function () {
         PHONE_QUERY.removeEventListener('change', sized);
         window.removeEventListener('pointerdown', used, true);
         window.removeEventListener('keydown', used, true);
-        window.removeEventListener('orientationchange', used);
     };
     PHONE_QUERY.addEventListener('change', sized);
     window.addEventListener('pointerdown', used, true);
     window.addEventListener('keydown', used, true);
-    // a phone turned is no frame sized late
-    window.addEventListener('orientationchange', used);
 }
 
 // A menu on the body stays where it opened, so a change of width - a phone

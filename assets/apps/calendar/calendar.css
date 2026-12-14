@@ -424,7 +424,7 @@
 }
 
 /* Timed events: the title is always the last direct child (time+title -
-   see fixDayGridEventLayout()). Month and Year only: a block in Week and Day
+   see planDayGridEventLayout()). Month and Year only: a block in Week and Day
    is tall enough to wrap its title. */
 [data-view="dayGridMonth"] [data-event-all-day="0"] > div:last-child,
 [data-view="multiMonthYear"] [data-event-all-day="0"] > div:last-child {

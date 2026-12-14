@@ -1,6 +1,7 @@
 import java.nio.file.*;
 import java.time.*;
 import java.time.format.*;
+import java.util.*;
 
 /** Creates an event the way a person does - through the app's own dialog - and reads back what
  *  was stored for it.
@@ -293,9 +294,36 @@ public class CalendarEventTest {
             CalendarApp.waitInFrame(d, "the week number to open 3 days, as the menu names it",
                     "document.getElementById('calendar').dataset.view === 'timeGrid3Day'"
                             + " && document.getElementById('view-menu-label').textContent === '3 days'", 10_000);
+            // A week across the new year is named by its months in a phone's title, which its days
+            // overrun: a year whose 1st of January is a Wednesday has one.
+            int year = LocalDate.now().getYear();
+            while (LocalDate.of(year + 1, 1, 1).getDayOfWeek() != DayOfWeek.WEDNESDAY)
+                year++;
+            CalendarApp.inFrame(d, CalendarApp.click("view-menu-button")
+                    + "document.querySelector('#view-menu [data-view=\"listWeek\"]').click(); return 1;");
+            CalendarApp.waitInFrame(d, "Agenda on a phone", "document.getElementById('calendar').dataset.view === 'listWeek'", 10_000);
+            CalendarApp.gotoMonth(d, year + "-12-01");
+            String phoneTitle = "document.getElementById('phone-title')";
+            for (int i = 0; i < 6 && ! Boolean.TRUE.equals(CalendarApp.inFrame(d,
+                    "return " + phoneTitle + ".textContent.indexOf('" + (year + 1) + "') !== -1;")); i++) {
+                CalendarApp.nextPeriod(d);
+                WebDriver.sleep(300);
+            }
+            Object named = CalendarApp.inFrame(d, "let t = " + phoneTitle + ";"
+                    + "return /^\\D+" + year + "\\D+" + (year + 1) + "$/.test(t.textContent.trim()) && t.scrollWidth <= t.clientWidth"
+                    + "  ? 'fits' : t.textContent + ' in ' + t.clientWidth + 'px';");
+            if (! "fits".equals(named))
+                throw new AssertionError("A phone's title should name a week across the new year by its months, and fit: " + named);
+            // a day's "+N" list, a sheet on a phone, goes as the details do when the window widens
+            CalendarApp.inFrame(d, CalendarApp.click("view-menu-button")
+                    + "document.querySelector('#view-menu [data-view=\"dayGridMonth\"]').click(); return 1;");
+            CalendarApp.gotoMonth(d, date);
+            CalendarApp.waitInFrame(d, "a day with more than it shows on a phone", more, 30_000);
+            CalendarApp.inFrame(d, more + ".click(); return 1;");
+            CalendarApp.waitInFrame(d, "the list of the day's entries on a phone", list, 10_000);
             d.setWindowRect(width, height);
-            CalendarApp.waitInFrame(d, "the wide window again", "window.innerWidth > 700", 20_000);
-            System.out.println("  ok   on a phone the + menu stays on the screen and a week number opens 3 days");
+            CalendarApp.waitInFrame(d, "the wide window again, with the list closed", "window.innerWidth > 700 && !" + list, 20_000);
+            System.out.println("  ok   on a phone the + menu stays on the screen, a week number opens 3 days, the new year's week is named by its months and the \"+N\" list closes as it widens");
 
             // The host lays the frame out in its own time, and a frame that starts before it has has no
             // width, or less than it will: the app comes up as it would on a phone. Given its width, it is
@@ -322,8 +350,13 @@ public class CalendarEventTest {
             System.out.println("  ok   a frame that starts before the host has sized it is the wide window's calendar once it has");
 
             // Used, or turned as a phone is, before it is given its width, it stays as it was left.
-            for (String use : new String[] {"document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))",
-                    "window.dispatchEvent(new Event('orientationchange'))"}) {
+            // A turn is faked: no driver turns a screen. Firefox's driver can't change what the page sees.
+            List<String> uses = new ArrayList<>(List.of("document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))"));
+            if (! engine.equals("firefox"))
+                uses.add("let was = (screen.orientation || {}).type || '';"
+                        + "Object.defineProperty(screen, 'orientation', {configurable: true,"
+                        + "  get: () => ({type: was.indexOf('portrait') === 0 ? 'landscape-primary' : 'portrait-primary'})})");
+            for (String use : uses) {
                 d.script(frame + ".style.maxWidth = '300px'; return 1;");
                 CalendarApp.waitInFrame(d, "the frame to be 300px wide", "window.innerWidth === 300", 20_000);
                 CalendarApp.inFrame(d, "window.pgBefore = true; return 1;");
@@ -339,7 +372,26 @@ public class CalendarEventTest {
                     throw new AssertionError("A calendar used or turned before the frame had its width should stay as it was left,"
                             + " after " + use + ": " + left);
             }
-            System.out.println("  ok   a calendar used or turned before the host has sized its frame stays as it was left");
+            System.out.println("  ok   a calendar used" + (uses.size() > 1 ? " or turned" : "") + " before the host has sized its frame stays as it was left");
+
+            // An entry the host shows by then, as it does for a reminder, is shown again once it has its width.
+            d.script(frame + ".style.maxWidth = '300px'; return 1;");
+            CalendarApp.waitInFrame(d, "the frame to be 300px wide", "window.innerWidth === 300", 20_000);
+            CalendarApp.inFrame(d, "window.pgBefore = true; return 1;");
+            d.script("let f = " + frame + "; f.src = f.src; return 1;");
+            CalendarApp.waitInFrame(d, "the app to start again in a frame 300px wide",
+                    "!window.pgBefore && window.innerWidth === 300 && document.getElementById('calendar').dataset.view === 'listWeek'", 60_000);
+            String shown = "document.getElementById('event-popover').classList.contains('open')"
+                    + " && document.getElementById('event-popover').textContent.indexOf('Fifty minutes') !== -1";
+            d.script(frame + ".contentWindow.postMessage({type: 'showEntry', id: 'fifty',"
+                    + " at: new Date(arguments[0], arguments[1], arguments[2], 14).getTime()}, '*'); return 1;",
+                    day.getYear(), day.getMonthValue() - 1, day.getDayOfMonth());
+            CalendarApp.waitInFrame(d, "the entry the host showed", shown, 30_000);
+            d.script(frame + ".style.maxWidth = ''; return 1;");
+            CalendarApp.waitInFrame(d, "the entry the host showed, shown again in the month once the frame has its width",
+                    "window.innerWidth > 700 && document.getElementById('calendar').dataset.view === 'dayGridMonth' && " + shown, 20_000);
+            CalendarApp.inFrame(d, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return 1;");
+            System.out.println("  ok   an entry the host shows before it has sized the frame is shown again once it has");
             System.out.println("PASS");
         } finally {
             if (own != null)

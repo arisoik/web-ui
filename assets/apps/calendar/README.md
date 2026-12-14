@@ -49,6 +49,15 @@ short; on a phone the event and task editors take the whole screen. Every
 flashes through `:active` instead - touch has no pointer to leave, so an
 unguarded hover stays lit until something else is tapped.
 
+Below 700px wide (`PHONE_QUERY`) the layout is a phone's: one row of ☰, the
+range, search, + and ⋯ over the arrows, Today and a menu of views; 3 days in
+place of Week; Agenda to start with; an entry's details in a sheet across the
+bottom, modal as the dialogs are. The host may lay the frame out after the app
+has started, so a frame that starts that narrow is decided again once it is
+wider - Month, with every view in the toolbar - unless the calendar has been
+touched or the phone turned by then. Details the host opened meanwhile, from a
+link or a reminder, are opened again.
+
 The rest of the chrome is opaque. Breezy's neutral surfaces are alpha
 overlays (2-20% black or white) and its faint foreground a pale grey, which
 read as washed out over this app's backgrounds; both are restated as solid
