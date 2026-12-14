@@ -2236,24 +2236,35 @@ var scryptJS = {
 	    if (fileSize > 10*1024*1024) {
 		var buf = peergos.shared.util.Serialize.newByteArray(5*1024*1024);
 		var h = new sha256stream([]);
-		var priv = {};
-		
-		priv.recurse = function(toRead) {
-		    if (toRead == 0) {
-			var res = peergos.shared.util.Futures.incomplete();
-			res.complete(true);
-			return res;
+		var toRead = fileSize;
+		// each read starts on a fresh stack, not inside the one before: a few thousand reads
+		// nested in each other overflow the stack, and the hash then never completes
+		var readNext = function() {
+		    try {
+			if (toRead == 0) {
+			    var data = new Int8Array(h.complete());
+			    future.complete(convertToByteArray(data.slice(0, 32)));
+			    return;
+			}
+			asyncReader.readIntoArray(buf, 0, Math.min(buf.length, toRead)).thenApply(function(bytesRead) {
+			    var read = bytesRead.value_0;
+			    if (read <= 0) {
+				future.completeExceptionally(java.lang.Throwable.of(new Error("Stream ended " + toRead + " bytes early")));
+				return false;
+			    }
+			    h.update(read == buf.length ? buf : buf.slice(0, read));
+			    toRead -= read;
+			    queueMicrotask(readNext);
+			    return true;
+			}).exceptionally(function(t) {
+			    future.completeExceptionally(t);
+			    return false;
+			});
+		    } catch (e) {
+			future.completeExceptionally(java.lang.Throwable.of(e));
 		    }
-		    return asyncReader.readIntoArray(buf, 0, Math.min(buf.length, toRead)).thenCompose(function(bytesRead){
-			h.update(bytesRead.value_0 == buf.length ? buf : buf.slice(0, bytesRead.value_0));
-			return priv.recurse(toRead - bytesRead.value_0);
-		    });
-		}
-		priv.recurse(fileSize).thenApply(function(){
-		    var data = new Int8Array(h.complete());
-		    var res = convertToByteArray(data.slice(0, 32));
-		    future.complete(res);
-		});
+		};
+		readNext();
 		return future;
 	    }
 	    // load entire file into ram if < 10 MiB (webcrypto is 20x faster)
