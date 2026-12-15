@@ -4298,13 +4298,11 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
         // The phone's week: seven columns of 50px hold no title. Its range
         // names the days, as three of them are rarely a whole month. A block
         // says when it starts; "10:00-12:30" is wider than a phone's column,
-        // and its height against the hours says when it ends.
+        // and its height against the hours says when it ends. Entries that
+        // overlap show the first one whole and a "+N" for the rest, rather
+        // than slivers of a column too narrow to share.
         timeGrid3Day: { type: 'timeGrid', duration: { days: 3 }, eventMaxStack: 1,
-            displayEventEnd: false },
-        // Entries that overlap show the first one whole and a "+N" for the
-        // rest, rather than slivers of each: a seventh of the window is a
-        // column too narrow to share at most widths.
-        timeGridWeek: { eventMaxStack: 1 }
+            displayEventEnd: false }
     },
     // "Agenda" is the more familiar name other calendar apps use for
     // this exact view, vs. FullCalendar's generic default "list".
