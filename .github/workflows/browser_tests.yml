@@ -17,8 +17,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest]
-        engine: [safari]
+        include:
+        - {os: macos-latest, engine: safari}
+        - {os: windows-latest, engine: chromium}
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.engine }} on ${{ matrix.os }}
     steps:
