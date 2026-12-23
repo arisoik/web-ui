@@ -1,0 +1,47 @@
+name: Windows loop
+on:
+  push:
+    branches: ['ci/issues-win']
+jobs:
+  loop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: spinner new 1, ref: 'd70c998ddbd9b6f09cbc91e8cf8f1bb2f8cdf964', kind: loop}
+          - {name: spinner new 2, ref: 'd70c998ddbd9b6f09cbc91e8cf8f1bb2f8cdf964', kind: loop}
+          - {name: spinner master 1, ref: '8b3d5df71bd4a3270b701bf273270e0dffec16b5', kind: loop}
+          - {name: spinner master 2, ref: '8b3d5df71bd4a3270b701bf273270e0dffec16b5', kind: loop}
+          - {name: suite new 1, ref: 'd70c998ddbd9b6f09cbc91e8cf8f1bb2f8cdf964', kind: suite}
+          - {name: suite new 2, ref: 'd70c998ddbd9b6f09cbc91e8cf8f1bb2f8cdf964', kind: suite}
+    runs-on: windows-latest
+    name: ${{ matrix.name }}
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        ref: ${{ matrix.ref }}
+    - uses: actions/setup-java@v5
+      with:
+        distribution: zulu
+        java-version: 25
+    - name: Install ant
+      shell: bash
+      run: command -v ant >/dev/null || choco install ant -y --no-progress
+    - name: Build server and web ui
+      shell: bash
+      run: ant -noinput -buildfile build.xml peergos_submodule_sync dist
+    - name: Run
+      working-directory: browser_tests
+      timeout-minutes: 90
+      shell: bash
+      env:
+        HEADLESS: '1'
+        PEERGOS_TEST_SLOW: '1'
+        PEERGOS_TEST_WORKERS: '2'
+      run: |
+        if [ "${{ matrix.kind }}" = suite ]; then java -cp ../server/Peergos.jar Suite.java chromium; exit $?; fi
+        # two at a time, as the suite runs them
+        round() { java -cp ../server/Peergos.jar CustomAppsSpinnerTest.java chromium > "r$1.log" 2>&1; echo "round $1 exit $? $(grep -m1 'Expected\|^PASS\|Exception' "r$1.log" | cut -c1-300)"; }
+        for i in $(seq 1 2 23); do round $i & round $((i+1)) & wait; done | tee all.txt
+        echo "::notice::${{ matrix.name }}: $(grep -c 'exit 0' all.txt) passed, $(grep -vc 'exit 0' all.txt) failed"
+        ! grep -v 'exit 0' all.txt
