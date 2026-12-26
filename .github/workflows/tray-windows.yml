@@ -1,0 +1,41 @@
+name: Tray on Windows
+# Test only, never merged: builds the Windows shell as the packager does and runs its tray icon and
+# menu over a stand-in for the local server, keeping pictures of every state.
+on:
+  push:
+    branches: ['ci/tray-windows']
+jobs:
+  tray:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the shell and the probe
+        shell: bash
+        run: |
+          dotnet build packager/WindowsWebview.csproj -c Release -o out
+          dotnet build ci/tray/TrayProbe.csproj -c Release -o out
+      - name: Run the tray through every state and entry
+        shell: bash
+        timeout-minutes: 6
+        env:
+          PEERGOS_URL: http://localhost:7799/
+          PEERGOS_LOCAL_TOKEN: probe-token
+        run: |
+          mkdir -p run
+          node ci/tray/fake.js 7799 run &
+          sleep 3
+          ./out/TrayProbe.exe run 7799 || echo "probe exit $?"
+          echo "---- what the probe saw"
+          cat run/probe.log
+          echo "---- what the server was sent"
+          cat run/calls.log
+          ls run/shots
+      - name: Check
+        shell: bash
+        run: node ci/tray/check.js run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tray-windows
+          path: run
