@@ -18,7 +18,8 @@ const states = {
     'pending': ['Peergos | Waiting to sync', '(grey) Waiting to sync, ---, Open Peergos, ---, ' + pause + ', ---, Quit Peergos'],
     'paused': ['Peergos | Syncing is paused until 18:30', '(grey) Syncing is paused until 18:30, ---, Open Peergos, ---, Resume sync, ---, Quit Peergos'],
     'error': ['Peergos | 1 folder needs attention', '1 folder needs attention, ---, Open Peergos, ---, Sync now, ' + pause + ', ---, Quit Peergos'],
-    'error-paused': ['Peergos | Syncing is paused until tomorrow | 12 folders need attention', '(grey) Syncing is paused until tomorrow, 12 folders need attention, ---, Open Peergos, ---, Resume sync, ---, Quit Peergos'],
+    // two lines leave no room for the name in the 63 characters Windows gives a label
+    'error-paused': ['Syncing is paused until tomorrow | 12 folders need attention', '(grey) Syncing is paused until tomorrow, 12 folders need attention, ---, Open Peergos, ---, Resume sync, ---, Quit Peergos'],
     'mounted': ['Peergos | Everything is up to date', '(grey) Everything is up to date, ---, Open Peergos, Open drive folder, ---, Sync now, ' + pause + ', ---, Quit Peergos'],
 };
 for (const [name, [label, menu]] of Object.entries(states)) {
