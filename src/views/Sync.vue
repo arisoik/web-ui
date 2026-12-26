@@ -305,6 +305,8 @@ module.exports = {
 			status: "",
 			globalState: "NONE",
 			paused: false,
+			// when a pause set for a time ends, in epoch millis, or 0 for one that lasts until a resume
+			pausedUntil: 0,
 			expanded: {},
 			syncPending: false,
 			syncPendingTimeoutID: null,
@@ -394,8 +396,14 @@ module.exports = {
 			return this.toneOfState(state);
 		},
 		summaryHeadline() {
-			if (this.tone === 'paused')
-				return this.translate("SYNC.SUMMARY.PAUSED.TITLE");
+			if (this.tone === 'paused') {
+				if (! this.pausedUntil)
+					return this.translate("SYNC.SUMMARY.PAUSED.TITLE");
+				// in the tray's words: the only pause that ends at midnight is the one until tomorrow
+				let end = new Date(this.pausedUntil).toTimeString().slice(0, 5);
+				return end === "00:00" ? this.translate("SYNC.SUMMARY.PAUSED.TOMORROW")
+					: this.fmt("SYNC.SUMMARY.PAUSED.UNTIL", end);
+			}
 			if (this.syncPairs.length === 0)
 				return this.translate("SYNC.SUMMARY.NONE");
 			if (this.tone === 'error') {
@@ -648,6 +656,7 @@ module.exports = {
 				// it would sit on "waiting" until the next pass, half a minute away
 				let watched = Date.now() - that.lastStatusAt < 3000;
 				that.paused = result.paused === true;
+				that.pausedUntil = result.pausedUntil || 0;
 				// a resume from anywhere - this tab, another client, the phone - leaves the
 				// pair reporting its pre pause state until the pass starts a moment later
 				if (wasPaused && ! that.paused && watched)
