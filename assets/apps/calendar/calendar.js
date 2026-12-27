@@ -2304,7 +2304,21 @@ function openLinkedEntry(id, tries) {
 // open its detail. Its month arrives after the grid moves, so this looks again until the chip
 // is drawn, for long enough that a slow store still gets there, and then says it is gone.
 function showRequestedEntry(id, at, tries) {
-    if (!tries) gotoDateWithTransition(at);
+    let task = getTaskById(id);
+    // the task's own day: a reminder gives an all-day one's in UTC, which can be the day before here
+    if (!tries || task) gotoDateWithTransition(task && task.due || at);
+    // A task's detail is its own dialog, as from its chip or a search: the popover's actions are an event's.
+    // A form open by then is left as by its Cancel, which asks first if something was typed.
+    if (task) {
+        hideEventPopover();
+        closeSearchResults();
+        foldSearch();
+        let form = document.querySelector('#event-modal-backdrop.open, #task-modal-backdrop.open');
+        let open = function () { closeModal(); closeTaskModal(); closeGotoDatePicker(); closeEmailChoice(); openTaskModal('edit', task); };
+        if (form) leaveForm(form, open);
+        else open();
+        return;
+    }
     let ev = calendar.getEventById(id);
     let cal = ev ? getCalendarById(ev.extendedProps.calendarId) : null;
     if (cal && !cal.visible) {
@@ -2317,7 +2331,7 @@ function showRequestedEntry(id, at, tries) {
         setTimeout(function () { showRequestedEntry(id, at, (tries || 0) + 1); }, 100);
         return;
     }
-    if (!ev) showToast('That event is no longer in the calendar');
+    if (!ev) showToast('That entry is no longer in the calendar');
 }
 
 function closeSearchResults() {
