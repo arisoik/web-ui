@@ -11,6 +11,8 @@ import java.util.*;
  *  in. That did the same: the row stands in for a folder, and nothing can be moved into it. And onto
  *  one that another device has deleted, which has to be said.
  *
+ *  The header's Paste is for the folder on screen, whatever menu was opened and left before it.
+ *
  *  Usage: java -cp ../server/Peergos.jar DragThenPasteTest.java [engine] [url]
  */
 public class DragThenPasteTest {
@@ -114,7 +116,7 @@ public class DragThenPasteTest {
             // pressed again while the folder is looked up, Paste has nothing left to move; and what is cut by then waits for a Paste of its own
             d.script(rows + "vm.selectedFiles = [row(arguments[1])]; vm.cut(); vm.selectedFiles = [into]; vm.paste(); vm.paste();"
                     + "vm.selectedFiles = [row(arguments[2])]; vm.cut(); return 1;", INTO, LATER.get(0), LATER.get(4));
-            arrived(d, into, "pasted", LATER.subList(0, 1));
+            arrived(d, into, "pasted onto a folder still filling in", LATER.subList(0, 1));
             stillCut(d, into, "clipboard", LATER.get(4));
             openStillFilling(d, into, folder);
             if (! Boolean.TRUE.equals(d.script(rows + "vm.selectedFiles = [row(arguments[1]), row(arguments[2])]; vm.cutMultiSelect();"
@@ -122,18 +124,41 @@ public class DragThenPasteTest {
                     + "vm.selectedFiles = [row(arguments[3])]; vm.cutMultiSelect();"
                     + "return vm.showSpinner && ! vm.viewPasteMenu;", INTO, LATER.get(1), LATER.get(2), LATER.get(4))))
                 throw new AssertionError("Paste can be pressed again while the folder is looked up: " + state(d));
-            arrived(d, into, "pasted as a selection", LATER.subList(1, 3));
+            arrived(d, into, "pasted as a selection onto a folder still filling in", LATER.subList(1, 3));
             stillCut(d, into, "clipboardMultiSelect", LATER.get(4));
             openStillFilling(d, into, folder);
             d.script(rows + "const card = f => document.querySelector('figure[draggable][id=\"' + vm.sortedFiles.indexOf(f) + '\"]'), dt = new DataTransfer();"
                     + "card(row(arguments[1])).dispatchEvent(new DragEvent('dragstart', {bubbles: true, cancelable: true, dataTransfer: dt}));"
                     + "card(into).dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer: dt})); return 1;",
                     INTO, LATER.get(3));
-            arrived(d, into, "dropped", LATER.subList(3, 4));
+            arrived(d, into, "dropped onto a folder still filling in", LATER.subList(3, 4));
             System.out.println("  ok   a folder whose row is still filling in takes what is pasted and dropped on it");
 
-            // --- onto a folder another device has deleted -------------------------------------------
+            // --- the header's Paste, after the menu of a folder or of a file was opened and left ----
             String left = LATER.get(4), filled = "window.__drive.files.length > 0 && window.__drive.files.every(f => ! f.isWrapper)";
+            for (String row : List.of(INTO, left))
+                for (List<String> cut : row.equals(INTO) ? List.of(List.of(CUT), LATER.subList(0, 2)) : List.of(List.of(DRAGGED), LATER.subList(2, 4))) {
+                    Page.openPath(d, into, INTO);
+                    Page.waitForInDrive(d, cut.get(0), 60_000);
+                    d.waitForScript("the rows of " + INTO + " to fill in", filled, 60_000);
+                    d.script("const vm = window.__drive; vm.selectedFiles = vm.files.filter(f => arguments[0].includes(f.getName()));"
+                            + "vm.clipboard = {}; vm.clipboardMultiSelect = null; if (arguments[0].length > 1) vm.cutMultiSelect(); else vm.cut(); return 1;", cut);
+                    Page.openPath(d, folder, FOLDER);
+                    Page.waitForInDrive(d, INTO, 60_000);
+                    d.waitForScript("the rows of " + FOLDER + " to fill in", filled, 60_000);
+                    d.script("[...document.querySelectorAll('.grid-card')].find(c => c.querySelector('.card__name').textContent.trim() === arguments[0])"
+                            + ".querySelector('.card__menu').click(); return 1;", row);
+                    d.waitForScript("the menu of " + row + ", with the focus in it", "document.activeElement.closest('.drive-menu')", 20_000);
+                    d.script("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return 1;");
+                    d.waitForScript("the menu to close", "! window.__drive.viewMenu && ! window.__drive.viewPasteMenu", 20_000);
+                    if (! Boolean.TRUE.equals(d.script("return window.__drive.isPasteOptionAvailable;")))
+                        throw new AssertionError("The menu of " + row + " opened and left, the header offers no Paste for " + cut + ": " + state(d));
+                    d.script("window.__drive.pasteToFolder(); return 1;");
+                    arrived(d, folder, "pasted from the header, the menu of " + row + " opened and left before it", cut);
+                }
+            System.out.println("  ok   the header's Paste goes into the folder on screen");
+
+            // --- onto a folder another device has deleted -------------------------------------------
             Page.openPath(d, folder, FOLDER);
             Page.waitForInDrive(d, left, 60_000);
             d.waitForScript("the rows of " + FOLDER + " to fill in", filled, 60_000);
@@ -173,8 +198,7 @@ public class DragThenPasteTest {
         long end = System.currentTimeMillis() + 60_000;
         while (! namesIn(d, into).containsAll(names) || Boolean.TRUE.equals(d.script("return window.__drive.showSpinner;"))) {
             if (System.currentTimeMillis() > end)
-                throw new AssertionError(names + " " + how + " onto a folder still filling in: " + into + " holds "
-                        + namesIn(d, into) + ", " + state(d));
+                throw new AssertionError(names + " " + how + ": " + into + " holds " + namesIn(d, into) + ", " + state(d));
             WebDriver.sleep(500);
         }
     }

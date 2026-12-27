@@ -1079,16 +1079,11 @@ module.exports = {
 		},
 		isPasteOptionAvailable() {
 		    if (this.archive != null)
-		        return this.isPasteToArchiveAvailable();
-		    let singlePasteOption = this.isPasteToFolderAvailable();
-		    let multiPasteOption = this.isPasteToFolderMultiSelectAvailable(this.currentDir);
-		    if (multiPasteOption) {
-    		    this.multiSelectTargetFolder = this.currentDir;
-		    }
-		    return singlePasteOption || multiPasteOption;
+		        return this.isPasteToArchiveAvailable(this.pickedFiles);
+		    return this.isPasteToFolderAvailable(this.pickedFiles) || this.isPasteToFolderMultiSelectAvailable(this.currentDir);
 		},
 		isPasteAvailable() {
-			return this.archive != null ? this.isPasteToArchiveAvailable() : this.isPasteToFolderAvailable();
+			return this.archive != null ? this.isPasteToArchiveAvailable(this.selectedFiles) : this.isPasteToFolderAvailable(this.selectedFiles);
 		},
 	},
 
@@ -3356,16 +3351,16 @@ module.exports = {
                 });
             }
         },
-        isPasteToFolderAvailable() {
+        isPasteToFolderAvailable(chosen) {
             if (this.currentDir == null)
                 return false;
 
             if (typeof (this.clipboard) == undefined || this.clipboard == null || this.clipboard.op == null || typeof (this.clipboard.op) == "undefined")
                 return false;
 
-            if (this.selectedFiles.length > 1)
+            if (chosen.length > 1)
                 return false;
-            var target = this.selectedFiles.length == 1 ? this.selectedFiles[0] : this.currentDir;
+            var target = chosen.length == 1 ? chosen[0] : this.currentDir;
 
             if (target == null) {
                 return false;
@@ -3378,15 +3373,17 @@ module.exports = {
             return target.isWritable() && target.isDirectory();
         },
         pasteToFolder(e) {
+            // the header's Paste is for the folder on screen, not for one whose menu was opened and left
+            if (! this.picking)
+                this.selectedFiles = [];
             if (this.archive != null) {
                 this.pasteIntoArchive();
                 return;
             }
-            var target = this.multiSelectTargetFolder;
-            if (target == null) {
-                this.paste(e);
+            if (this.isPasteToFolderMultiSelectAvailable(this.currentDir)) {
+                this.pasteMultiSelect(e, null, this.currentDir);
             } else {
-                this.pasteMultiSelect(e);
+                this.paste(e);
             }
         },
 		pasteMultiSelect(e, retrying, pasteTarget, pasted) {
