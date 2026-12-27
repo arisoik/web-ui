@@ -11,14 +11,15 @@ import java.util.*;
  *  in. That did the same: the row stands in for a folder, and nothing can be moved into it. And onto
  *  one that another device has deleted, which has to be said.
  *
- *  The header's Paste is for the folder on screen, whatever menu was opened and left before it.
+ *  The header's Paste is for the folder on screen, whatever menu was opened and left before it. And a
+ *  selection on its way goes on when an empty folder is opened, and from where it stopped.
  *
  *  Usage: java -cp ../server/Peergos.jar DragThenPasteTest.java [engine] [url]
  */
 public class DragThenPasteTest {
     static Fixtures.Account me;
     static final String RUN = Long.toString(System.currentTimeMillis() % 1_000_000);
-    static final String FOLDER = "drag-paste-" + RUN, INTO = "into";
+    static final String FOLDER = "drag-paste-" + RUN, INTO = "into", EMPTY = "empty";
     static final String CUT = "cut-" + RUN + ".txt", DRAGGED = "dragged-" + RUN + ".txt";
     static final List<String> LATER = List.of("later-1.txt", "later-2.txt", "later-3.txt", "later-4.txt", "later-5.txt");
 
@@ -39,7 +40,7 @@ public class DragThenPasteTest {
         Server own = given == null ? Server.start(serverDir) : null;
         String url = own != null ? own.url() : given;
         me = Fixtures.account(url);
-        List<String> files = new ArrayList<>(List.of("mkdir " + FOLDER, "cd " + FOLDER, "mkdir " + INTO));
+        List<String> files = new ArrayList<>(List.of("mkdir " + FOLDER, "cd " + FOLDER, "mkdir " + INTO, "mkdir " + EMPTY));
         files.addAll(List.of("put " + Fixtures.patternFile(CUT, 64).toAbsolutePath(),
                 "put " + Fixtures.patternFile(DRAGGED, 64).toAbsolutePath()));
         for (String name : LATER)
@@ -157,6 +158,23 @@ public class DragThenPasteTest {
                     arrived(d, folder, "pasted from the header, the menu of " + row + " opened and left before it", cut);
                 }
             System.out.println("  ok   the header's Paste goes into the folder on screen");
+
+            // --- a selection on its way: an empty folder opened, a stop at the second file, Paste again ---
+            List<String> three = LATER.subList(0, 3);
+            Page.openPath(d, folder, FOLDER);
+            Page.waitForInDrive(d, INTO, 60_000);
+            d.waitForScript("the rows of " + FOLDER + " to fill in", filled, 60_000);
+            d.script(rows + "vm.pickFromList(vm.files.filter(f => arguments[1].includes(f.getName()))); vm.cutMultiSelect();"
+                    + "const second = vm.clipboardMultiSelect.fileTreeNodes[1], real = second.getLatest;"
+                    + "second.getLatest = () => { second.getLatest = real; const lost = peergos.shared.util.Futures.incomplete();"
+                    + "  lost.completeExceptionally(java.lang.Throwable.of(new Error('the connection was lost'))); return lost; };"
+                    + "vm.multiSelectTargetFolder = into; vm.pasteMultiSelect(); vm.changePath(arguments[2]); return 1;", INTO, three, folder + "/" + EMPTY);
+            d.waitForScript("the drive to say that the second file was not moved", "window.__drive.showError && ! window.__drive.showSpinner", 60_000);
+            if (! Boolean.TRUE.equals(d.script("return window.__drive.currentDir.getName() === arguments[0] && window.__drive.selectedFiles.length === 0;", EMPTY)))
+                throw new AssertionError("What was ticked in " + folder + " is still ticked in an empty folder: " + state(d));
+            d.script("window.__drive.showError = false; window.__drive.pasteMultiSelect(); return 1;");
+            arrived(d, into, "pasted, stopped at the second and pasted again", three);
+            System.out.println("  ok   a selection goes on in an empty folder, and from where it stopped");
 
             // --- onto a folder another device has deleted -------------------------------------------
             Page.openPath(d, folder, FOLDER);

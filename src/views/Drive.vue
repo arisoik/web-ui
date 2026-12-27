@@ -1969,8 +1969,13 @@ module.exports = {
                                 if (that.movedOnFrom(listedPath, callback))
                                     return;
                                 that.sharedWithState = updatedSharedWithState;
-                                if (allowedFiles.length == 0)
+                                if (allowedFiles.length == 0) {
+                                    // no rows to fill in, so what comes after them below is done here
                                     loginReads.finish(that.context);
+                                    that.selectedFiles = [];
+                                    if (callback != null)
+                                        callback();
+                                }
                                     
                                 current.getChildrenFromCaps(peergos.client.JsUtil.asSet(allowedFiles), {accept:function(results) {
                                     var arr = results.toArray();
@@ -3452,7 +3457,8 @@ module.exports = {
                         clipboard.op = null;
                         that.selectedFiles = [];
                     } else {
-                        // the move stopped at an item, and the error dialog says which
+                        // the move stopped at an item, and the error dialog says which: another Paste goes on from it
+                        clipboard.fileTreeNodes = clipboard.fileTreeNodes.slice(progress.done);
                         that.$toast.dismiss(name);
                     }
                 });
@@ -3487,7 +3493,8 @@ module.exports = {
                                     clipboard.op = null;
                                     that.selectedFiles = [];
                                 } else {
-                                    // the copy stopped at an item, and the error dialog says which
+                                    // the copy stopped at an item, and the error dialog says which: another Paste goes on from it
+                                    clipboard.fileTreeNodes = clipboard.fileTreeNodes.slice(progress.done);
                                     that.$toast.dismiss(name);
                                 }
                             });
