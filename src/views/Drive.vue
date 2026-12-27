@@ -3389,7 +3389,7 @@ module.exports = {
                 this.pasteMultiSelect(e);
             }
         },
-		pasteMultiSelect(e, retrying, pasteTarget) {
+		pasteMultiSelect(e, retrying, pasteTarget, pasted) {
 			var target = pasteTarget || this.multiSelectTargetFolder;
             if (target == null) {
                 return;
@@ -3398,7 +3398,7 @@ module.exports = {
 			if (!target.isDirectory()) {
 			    return;
             }
-            let clipboard = this.clipboardMultiSelect;
+            let clipboard = pasted || this.clipboardMultiSelect;
             if (typeof (clipboard) == undefined || clipboard.op == null)
                 return;
             // the folder pasted into can still be loading, too
@@ -3410,7 +3410,7 @@ module.exports = {
                 standIn.getFile().thenApply(file => {
                     that.showSpinner = false;
                     clipboard.fileTreeNodes = clipboard.fileTreeNodes.map(f => f === standIn ? file : f);
-                    that.pasteMultiSelect(e, retrying, standIn === target ? file : target);
+                    that.pasteMultiSelect(e, retrying, standIn === target ? file : target, clipboard);
                 }).exceptionally(t => {
                     that.showSpinner = false;
                     return that.standInFailed(standIn.getName(), t);
@@ -3467,10 +3467,10 @@ module.exports = {
                         this.updateQuota(quotaBytes => {
                             if (quotaBytes != null) {
                                 that.updateUsage(usageBytes => {
-                                    that.pasteMultiSelect(e, true);
+                                    that.pasteMultiSelect(e, true, target, clipboard);
                                 });
                             } else {
-                                that.pasteMultiSelect(e, true);
+                                that.pasteMultiSelect(e, true, target, clipboard);
                             }
                         });
                     } else {
@@ -3502,9 +3502,9 @@ module.exports = {
                 }
             }
 		},
-		paste(e, retrying, pasteTarget) {
-			// the target a paste was given before a stand-in on the clipboard was resolved, not wherever the
-			// drive is once it has been
+		paste(e, retrying, pasteTarget, pasted) {
+			// pasteTarget and pasted are what a paste began with, for after a wait: by then the drive can be
+			// elsewhere, and something else have been cut
 			if (pasteTarget == null && this.archive != null) {
 				this.pasteIntoArchive();
 				return;
@@ -3515,7 +3515,7 @@ module.exports = {
 			var that = this;
 			this.closeMenu();
 			if (target.isDirectory()) {
-				let clipboard = this.clipboard;
+				let clipboard = pasted || this.clipboard;
 				if (typeof (clipboard) == undefined || clipboard.op == null)
 					return;
 
@@ -3532,7 +3532,7 @@ module.exports = {
 						that.showSpinner = false;
 						if (standIn !== target)
 							clipboard.fileTreeNode = file;
-						that.paste(e, retrying, standIn === target ? file : target);
+						that.paste(e, retrying, standIn === target ? file : target, clipboard);
 					}).exceptionally(t => {
 						that.showSpinner = false;
 						return that.standInFailed(standIn.getName(), t);
@@ -3565,7 +3565,7 @@ module.exports = {
 							that.showError = true;
 							that.showSpinner = false;
 						});
-                        this.clipboard.op = null;
+                        clipboard.op = null;
 				} else if (clipboard.op == "copy") {
 					console.log("paste-copy");
                     if (this.quotaBytes.toString() == '0') {
@@ -3573,10 +3573,10 @@ module.exports = {
                             this.updateQuota(quotaBytes => {
                                 if (quotaBytes != null) {
                                     that.updateUsage(usageBytes => {
-                                        that.paste(e, true);
+                                        that.paste(e, true, target, clipboard);
                                     });
                                 } else {
-                                    that.paste(e, true);
+                                    that.paste(e, true, target, clipboard);
                                 }
                             });
                         } else {
@@ -3618,7 +3618,7 @@ module.exports = {
                             that.$toast.error(that.failureText(throwable), {timeout:false, id: 'upload'});
                             return null;
                         });
-                        this.clipboard.op = null;
+                        clipboard.op = null;
                     }
 				}
 			}

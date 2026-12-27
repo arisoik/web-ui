@@ -111,16 +111,19 @@ public class DragThenPasteTest {
             // --- onto a folder whose row is still filling in ----------------------------------------
             String rows = "const vm = window.__drive, row = n => vm.files.find(f => f.getName() === n), into = row(arguments[0]);";
             openStillFilling(d, into, folder);
-            // pressed again while the folder is looked up, Paste has nothing left to move
-            d.script(rows + "vm.selectedFiles = [row(arguments[1])]; vm.cut(); vm.selectedFiles = [into]; vm.paste(); vm.paste(); return 1;",
-                    INTO, LATER.get(0));
+            // pressed again while the folder is looked up, Paste has nothing left to move; and what is cut by then waits for a Paste of its own
+            d.script(rows + "vm.selectedFiles = [row(arguments[1])]; vm.cut(); vm.selectedFiles = [into]; vm.paste(); vm.paste();"
+                    + "vm.selectedFiles = [row(arguments[2])]; vm.cut(); return 1;", INTO, LATER.get(0), LATER.get(4));
             arrived(d, into, "pasted", LATER.subList(0, 1));
+            stillCut(d, into, "clipboard", LATER.get(4));
             openStillFilling(d, into, folder);
             if (! Boolean.TRUE.equals(d.script(rows + "vm.selectedFiles = [row(arguments[1]), row(arguments[2])]; vm.cutMultiSelect();"
                     + "vm.multiSelectTargetFolder = into; vm.viewPasteMenu = true; vm.pasteMultiSelect();"
-                    + "return vm.showSpinner && ! vm.viewPasteMenu;", INTO, LATER.get(1), LATER.get(2))))
+                    + "vm.selectedFiles = [row(arguments[3])]; vm.cutMultiSelect();"
+                    + "return vm.showSpinner && ! vm.viewPasteMenu;", INTO, LATER.get(1), LATER.get(2), LATER.get(4))))
                 throw new AssertionError("Paste can be pressed again while the folder is looked up: " + state(d));
             arrived(d, into, "pasted as a selection", LATER.subList(1, 3));
+            stillCut(d, into, "clipboardMultiSelect", LATER.get(4));
             openStillFilling(d, into, folder);
             d.script(rows + "const card = f => document.querySelector('figure[draggable][id=\"' + vm.sortedFiles.indexOf(f) + '\"]'), dt = new DataTransfer();"
                     + "card(row(arguments[1])).dispatchEvent(new DragEvent('dragstart', {bubbles: true, cancelable: true, dataTransfer: dt}));"
@@ -174,6 +177,14 @@ public class DragThenPasteTest {
                         + namesIn(d, into) + ", " + state(d));
             WebDriver.sleep(500);
         }
+    }
+
+    /** Cut while the folder of an earlier paste was looked up: not moved by it, and still there to paste. */
+    static void stillCut(WebDriver d, String into, String clipboard, String name) {
+        Object held = d.script("const c = window.__drive[arguments[0]]; return c.op + ' ' + (c.fileTreeNodes || [c.fileTreeNode]).map(f => f.getName()).join();", clipboard);
+        if (! ("cut " + name).equals(held) || namesIn(d, into).contains(name))
+            throw new AssertionError("Cut after that Paste, " + name + " should wait for its own: the clipboard holds " + held
+                    + ", " + into + " holds " + namesIn(d, into));
     }
 
     /** The drive's state that bears on a paste, for a failure to say what it found. */
