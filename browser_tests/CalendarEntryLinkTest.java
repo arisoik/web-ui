@@ -18,6 +18,7 @@ public class CalendarEntryLinkTest {
     static final String EVENT = "Entry link appointment";
     static final String SERIES = "Entry link weekly series";
     static final String TASK = "Entry link task";
+    static final String LATER = "Entry link later task";
 
     public static void main(String[] args) throws Exception {
         try {
@@ -118,6 +119,15 @@ public class CalendarEntryLinkTest {
             }
             System.out.println("  ok   over a form with something typed in it, the link asks before the form is left");
 
+            // written elsewhere since the calendars were read, as the phone's own sync can have it first
+            CalendarApp.write(d, calendar + "/tasks", "entry-link-later.ics", task("entry-link-later", due, LATER));
+            follow(d, "entry-link-later", due);
+            CalendarApp.waitInFrame(d, "a task this page has not read yet to open",
+                    "document.getElementById('task-modal-backdrop').classList.contains('open')"
+                            + " && document.getElementById('task-title').value === '" + LATER + "'", 30_000);
+            CalendarApp.inFrame(d, "document.querySelector('#task-modal-backdrop [data-close-dialog]').click(); return 1;");
+            System.out.println("  ok   a task made elsewhere since the calendar was opened opens too");
+
             // a cold start, before signing in: away first, as only the fragment differs
             d.navigate("about:blank");
             d.navigate(url + "/#" + fragment("entry-link-one", eventStart));
@@ -128,7 +138,7 @@ public class CalendarEntryLinkTest {
 
             // an entry that is not there says so rather than nothing happening
             follow(d, "no-such-entry", eventStart);
-            CalendarApp.waitInFrame(d, "the toast", "document.body.innerText.includes('no longer in the calendar')", 30_000);
+            CalendarApp.waitInFrame(d, "the toast", "document.body.innerText.includes(\"can't be found in the calendar\")", 30_000);
             System.out.println("  ok   an entry that has gone says so");
             System.out.println("PASS");
         } finally {

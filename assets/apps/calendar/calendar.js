@@ -2303,7 +2303,7 @@ function openLinkedEntry(id, tries) {
 // An entry the host was asked to show, from a reminder on the phone: go to the occurrence and
 // open its detail. Its month arrives after the grid moves, so this looks again until the chip
 // is drawn, for long enough that a slow store still gets there, and then says it is gone.
-function showRequestedEntry(id, at, tries) {
+function showRequestedEntry(id, at, tries, reread) {
     let task = getTaskById(id);
     // the task's own day: a reminder gives an all-day one's in UTC, which can be the day before here
     if (!tries || task) gotoDateWithTransition(task && task.due || at);
@@ -2327,11 +2327,19 @@ function showRequestedEntry(id, at, tries) {
         renderCalendarList();
     }
     if (openPopoverNear(id, at)) return;
-    if ((tries || 0) * 100 < SEARCH_JUMP_TIMEOUT_MS) {
-        setTimeout(function () { showRequestedEntry(id, at, (tries || 0) + 1); }, 100);
+    // Not here, with nothing more on its way: made elsewhere since this was read, and the phone's own
+    // sync had it first. The store is read again, once, unless that would land under a dialog.
+    if (!ev && !reread && !pendingLoadBuckets && !openDialogs.length
+            && !Object.values(loadedYearMonths).includes('asked')) {
+        requestRefresh();
+        reread = true;
+        tries = 0;
+    }
+    if ((tries || 0) * 100 < SEARCH_JUMP_TIMEOUT_MS || pendingLoadBuckets) {
+        setTimeout(function () { showRequestedEntry(id, at, (tries || 0) + 1, reread); }, 100);
         return;
     }
-    if (!ev) showToast('That entry is no longer in the calendar');
+    if (!ev) showToast('That entry can\'t be found in the calendar');
 }
 
 function closeSearchResults() {
@@ -6055,7 +6063,7 @@ function requestMonthsIfMissing(start, end) {
 function requestMonthIfMissing(date) {
     let yearMonth = date.getUTCFullYear() * 12 + date.getUTCMonth();
     if (loadedYearMonths[yearMonth]) return;
-    loadedYearMonths[yearMonth] = true;
+    loadedYearMonths[yearMonth] = 'asked';
     hostSend({ type: 'loadAdditional', year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 });
 }
 
