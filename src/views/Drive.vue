@@ -3402,14 +3402,22 @@ module.exports = {
 			    return;
             }
             let clipboard = this.clipboardMultiSelect;
-            if (typeof (clipboard) == undefined || typeof (clipboard.op) == "undefined")
+            if (typeof (clipboard) == undefined || clipboard.op == null)
                 return;
-            let standIn = clipboard.fileTreeNodes.find(f => f.isWrapper);
+            // the folder pasted into can still be loading, too
+            let standIn = target.isWrapper ? target : clipboard.fileTreeNodes.find(f => f.isWrapper);
             if (standIn != null) {
+                // already now, as below: pressed again during the lookup, Paste pasted everything twice
+                this.closePasteMenu();
+                that.showSpinner = true;
                 standIn.getFile().thenApply(file => {
+                    that.showSpinner = false;
                     clipboard.fileTreeNodes = clipboard.fileTreeNodes.map(f => f === standIn ? file : f);
-                    that.pasteMultiSelect(e, retrying, target);
-                }).exceptionally(t => that.$toast.error(that.failureText(t), {timeout: false}));
+                    that.pasteMultiSelect(e, retrying, standIn === target ? file : target);
+                }).exceptionally(t => {
+                    that.showSpinner = false;
+                    return that.standInFailed(standIn.getName(), t);
+                });
                 return;
             }
             for(var i=0; i < clipboard.fileTreeNodes.length; i++) {
@@ -3511,7 +3519,7 @@ module.exports = {
 			this.closeMenu();
 			if (target.isDirectory()) {
 				let clipboard = this.clipboard;
-				if (typeof (clipboard) == undefined || typeof (clipboard.op) == "undefined")
+				if (typeof (clipboard) == undefined || clipboard.op == null)
 					return;
 
 				if (clipboard.archiveCopy != null) {
@@ -3519,12 +3527,19 @@ module.exports = {
 					return;
 				}
 				// a cut or copy made while the folder was loading holds a stand-in, and the paste
-				// needs the file itself, as a delete does
-				if (clipboard.fileTreeNode.isWrapper) {
-					clipboard.fileTreeNode.getFile().thenApply(file => {
-						clipboard.fileTreeNode = file;
-						that.paste(e, retrying, target);
-					}).exceptionally(t => that.$toast.error(that.failureText(t), {timeout: false}));
+				// needs the file itself, as a delete does; so does a paste onto a folder still loading
+				let standIn = target.isWrapper ? target : clipboard.fileTreeNode;
+				if (standIn.isWrapper) {
+					that.showSpinner = true;
+					standIn.getFile().thenApply(file => {
+						that.showSpinner = false;
+						if (standIn !== target)
+							clipboard.fileTreeNode = file;
+						that.paste(e, retrying, standIn === target ? file : target);
+					}).exceptionally(t => {
+						that.showSpinner = false;
+						return that.standInFailed(standIn.getName(), t);
+					});
 					return;
 				}
 
@@ -4177,11 +4192,12 @@ module.exports = {
                 // taken now: a source the move re-renders may never see its dragend
                 this.dragged = null;
                 that.showSpinner = true;
+                let folder = target.isWrapper ? target.getFile() : peergos.shared.util.Futures.of(target);
                 if (dragged.op == "cut") {
         		    var name = dragged.fileTreeNode.getFileProperties().name;
                     console.log("drop-cut " + name + " -> "+target.getFileProperties().name);
                     let filePath = peergos.client.PathUtils.toPath(that.path, name);
-                    dragged.fileTreeNode.moveTo(target, dragged.parent, filePath, this.context, callbacks.supplier(() => that.confirmMove()))
+                    folder.thenCompose(into => dragged.fileTreeNode.moveTo(into, dragged.parent, filePath, this.context, callbacks.supplier(() => that.confirmMove())))
                     .thenApply(function() {
                         that.currentDirChanged();
 			            that.onUpdateCompletion.push(function() {
@@ -4198,7 +4214,7 @@ module.exports = {
                     console.log("drop-copy");
                     var file = dragged.fileTreeNode;
                     var props = file.getFileProperties();
-                    file.copyTo(target, this.context)
+                    folder.thenCompose(into => file.copyTo(into, this.context))
                     .thenApply(function() {
                         that.currentDirChanged();
                         that.onUpdateCompletion.push(function() {

@@ -7,6 +7,9 @@ import java.util.*;
  *  with an entry that had no path: Paste then threw, left the spinner up for good, and moved
  *  nothing. A drag now carries its own, and the cut file is what Paste moves.
  *
+ *  Then files pasted, alone and as a selection, and dropped, onto a folder whose row is still filling
+ *  in. That did the same: the row stands in for a folder, and nothing can be moved into it.
+ *
  *  Usage: java -cp ../server/Peergos.jar DragThenPasteTest.java [engine] [url]
  */
 public class DragThenPasteTest {
@@ -14,6 +17,7 @@ public class DragThenPasteTest {
     static final String RUN = Long.toString(System.currentTimeMillis() % 1_000_000);
     static final String FOLDER = "drag-paste-" + RUN, INTO = "into";
     static final String CUT = "cut-" + RUN + ".txt", DRAGGED = "dragged-" + RUN + ".txt";
+    static final List<String> LATER = List.of("later-1.txt", "later-2.txt", "later-3.txt", "later-4.txt");
 
     public static void main(String[] args) throws Exception {
         try {
@@ -32,10 +36,12 @@ public class DragThenPasteTest {
         Server own = given == null ? Server.start(serverDir) : null;
         String url = own != null ? own.url() : given;
         me = Fixtures.account(url);
-        Fixtures.commands(serverDir.resolve("Peergos.jar"), url, me.name(), me.password(),
-                "mkdir " + FOLDER, "cd " + FOLDER, "mkdir " + INTO,
-                "put " + Fixtures.patternFile(CUT, 64).toAbsolutePath(),
-                "put " + Fixtures.patternFile(DRAGGED, 64).toAbsolutePath());
+        List<String> files = new ArrayList<>(List.of("mkdir " + FOLDER, "cd " + FOLDER, "mkdir " + INTO));
+        files.addAll(List.of("put " + Fixtures.patternFile(CUT, 64).toAbsolutePath(),
+                "put " + Fixtures.patternFile(DRAGGED, 64).toAbsolutePath()));
+        for (String name : LATER)
+            files.add("put " + Fixtures.patternFile(name, 64).toAbsolutePath());
+        Fixtures.commands(serverDir.resolve("Peergos.jar"), url, me.name(), me.password(), files.toArray(new String[0]));
         String folder = "/" + me.name() + "/" + FOLDER, into = folder + "/" + INTO;
         try (WebDriver d = Browsers.launch(Browsers.engine(engine), Temp.directory("peergos-drag-paste-"), headless)) {
             d.navigate(url + "/");
@@ -100,10 +106,54 @@ public class DragThenPasteTest {
                         + ": a later drop of anything else onto a folder would move that file again");
             d.waitUntil(DRAGGED + " to arrive in " + INTO, () -> namesIn(d, into).contains(DRAGGED), 60_000);
             System.out.println("  ok   dropped on a folder, it moved there and the drop let go of it");
+
+            // --- onto a folder whose row is still filling in ----------------------------------------
+            String rows = "const vm = window.__drive, row = n => vm.files.find(f => f.getName() === n), into = row(arguments[0]);";
+            openStillFilling(d, into, folder);
+            // pressed again while the folder is looked up, Paste has nothing left to move
+            d.script(rows + "vm.selectedFiles = [row(arguments[1])]; vm.cut(); vm.selectedFiles = [into]; vm.paste(); vm.paste(); return 1;",
+                    INTO, LATER.get(0));
+            arrived(d, into, "pasted", LATER.subList(0, 1));
+            openStillFilling(d, into, folder);
+            if (! Boolean.TRUE.equals(d.script(rows + "vm.selectedFiles = [row(arguments[1]), row(arguments[2])]; vm.cutMultiSelect();"
+                    + "vm.multiSelectTargetFolder = into; vm.viewPasteMenu = true; vm.pasteMultiSelect();"
+                    + "return vm.showSpinner && ! vm.viewPasteMenu;", INTO, LATER.get(1), LATER.get(2))))
+                throw new AssertionError("Paste can be pressed again while the folder is looked up: " + state(d));
+            arrived(d, into, "pasted as a selection", LATER.subList(1, 3));
+            openStillFilling(d, into, folder);
+            d.script(rows + "const card = f => document.querySelector('figure[draggable][id=\"' + vm.sortedFiles.indexOf(f) + '\"]'), dt = new DataTransfer();"
+                    + "card(row(arguments[1])).dispatchEvent(new DragEvent('dragstart', {bubbles: true, cancelable: true, dataTransfer: dt}));"
+                    + "card(into).dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer: dt})); return 1;",
+                    INTO, LATER.get(3));
+            arrived(d, into, "dropped", LATER.subList(3, 4));
+            System.out.println("  ok   a folder whose row is still filling in takes what is pasted and dropped on it");
             System.out.println("PASS");
         } finally {
             if (own != null)
                 own.close();
+        }
+    }
+
+    /** Opens the folder from the one in it, with that one's row held as it is before it fills in. */
+    static void openStillFilling(WebDriver d, String into, String folder) {
+        Page.openPath(d, into, INTO);
+        String filled = "window.__drive.files.length > 0 && ! window.__drive.showSpinner && window.__drive.files.every(f => ! f.isWrapper)";
+        d.waitForScript("the rows of " + INTO + " to fill in", filled, 60_000);
+        d.script("const t = Object.getPrototypeOf(window.__drive.currentDir), real = t.getChildrenFromCaps;"
+                + "t.getChildrenFromCaps = () => { t.getChildrenFromCaps = real; return peergos.shared.util.Futures.incomplete(); }; return 1;");
+        Page.openPath(d, folder, FOLDER);
+        Page.waitForInDrive(d, INTO, 60_000);
+        d.script("window.__drive.files.filter(f => ! f.isDirectory()).forEach(f => f.getFile()); return 1;");
+        d.waitForScript("the files' rows to fill in", "window.__drive.files.every(f => f.isWrapper === f.isDirectory())", 60_000);
+    }
+
+    static void arrived(WebDriver d, String into, String how, List<String> names) {
+        long end = System.currentTimeMillis() + 60_000;
+        while (! namesIn(d, into).containsAll(names) || Boolean.TRUE.equals(d.script("return window.__drive.showSpinner;"))) {
+            if (System.currentTimeMillis() > end)
+                throw new AssertionError(names + " " + how + " onto a folder still filling in: " + into + " holds "
+                        + namesIn(d, into) + ", " + state(d));
+            WebDriver.sleep(500);
         }
     }
 
