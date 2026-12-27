@@ -64,9 +64,15 @@ public class CalendarEntryLinkTest {
                     + " return !!(p && p.args && p.args.entry);")))
                 throw new AssertionError("Once followed, the link should be gone from the address, so coming back does not open it again");
             System.out.println("  ok   from Drive: the calendar opens on the entry, and the link is used up");
+            d.script("history.back(); return 1;");
+            CalendarApp.waitInFrame(d, "Back to close the entry",
+                    "! document.getElementById('event-popover').classList.contains('open')", 20_000);
+            d.script("history.back(); return 1;");
+            CalendarApp.waitInFrame(d, "the next Back to be on its way out, not to open the entry again",
+                    "document.getElementById('toast').textContent.includes('Press back again')", 20_000);
+            System.out.println("  ok   Back closes the entry, and Back again doesn't open it again");
 
             // with the calendar already open, on another entry
-            CalendarApp.inFrame(d, "document.getElementById('popover-close').click(); return 1;");
             follow(d, "entry-link-series", occurrence);
             awaitPopover(d, SERIES);
             String time = String.valueOf(CalendarApp.inFrame(d, "return document.getElementById('popover-time').textContent;"));
