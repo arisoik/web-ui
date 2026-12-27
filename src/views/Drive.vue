@@ -3270,8 +3270,8 @@ module.exports = {
                 let fileTreeNode = fileTreeNodes[index];
                 let name = fileTreeNode.getFileProperties().name;
                 let filePath = peergos.client.PathUtils.toPath(path, name);
-                target.getLatest(this.context.network).thenApply(updatedTarget => {
-                    parent.getLatest(that.context.network).thenApply(updatedParent => {
+                target.getLatest(this.context.network).thenCompose(updatedTarget =>
+                    parent.getLatest(that.context.network).thenCompose(updatedParent =>
                         fileTreeNode.getLatest(that.context.network)
                         .thenCompose(updatedFile => updatedFile.moveTo(updatedTarget, updatedParent, filePath, that.context, callbacks.supplier(() => that.confirmMove()))).thenApply(() => {
                             multiSelectParams.progress.done += 1;
@@ -3282,16 +3282,14 @@ module.exports = {
                                 that.showSpinner = true;
                                 that.reduceMove(index + 1, path, updatedParent, updatedTarget, fileTreeNodes, multiSelectParams, future);
                             });
-                        }).exceptionally(function (throwable) {
+                        }))).exceptionally(function (throwable) {
                             that.updateCurrentDirectory(null , () => {
                                 that.errorTitle = that.translate("DRIVE.MOVE.ERROR").replace("$NAME", name);
-                                that.errorBody = throwable.getMessage();
+                                that.errorBody = throwable.getMessage() || that.failureText(throwable);
                                 that.showError = true;
                                 future.complete(false);
                             });
                         });
-                    });
-                });
             }
         },
         reduceCopy(index, fileTreeNodes, target, multiSelectParams, future) {
@@ -3302,7 +3300,7 @@ module.exports = {
                 future.complete(true);
             } else {
                 let fileTreeNode = fileTreeNodes[index];
-                target.getLatest(this.context.network).thenApply(updatedTarget => {
+                target.getLatest(this.context.network).thenCompose(updatedTarget =>
                     fileTreeNode.copyTo(updatedTarget, that.context).thenApply(function () {
                         multiSelectParams.progress.done += 1;
                         let title = '[' + multiSelectParams.progress.done + '/' + multiSelectParams.progress.max + '] '
@@ -3314,15 +3312,14 @@ module.exports = {
                                 that.reduceCopy(index + 1, fileTreeNodes, updatedTarget, multiSelectParams, future)
                             });
                         });
-                    }).exceptionally(function (throwable) {
+                    })).exceptionally(function (throwable) {
                         that.updateCurrentDirectory(null , () => {
                             that.errorTitle = that.translate("DRIVE.COPY.ERROR").replace("$NAME", fileTreeNode.getFileProperties().name);
-                            that.errorBody = throwable.getMessage();
+                            that.errorBody = throwable.getMessage() || that.failureText(throwable);
                             that.showError = true;
                             future.complete(false);
                         });
                     });
-                });
             }
         },
         reduceSizeCalculation(index, path, fileTreeNodes, accumApparentSize, sizeFuture) {
@@ -3553,8 +3550,8 @@ module.exports = {
 					let name = clipboard.fileTreeNode.getFileProperties().name;
 					console.log("paste-cut " + name + " -> " + target.getFileProperties().name);
 					let filePath = peergos.client.PathUtils.toPath(clipboard.path.split("/").filter(x => x.length > 0), name);
-                                        target.getLatest(this.context.network).thenApply(updatedTarget => {
-                                            clipboard.parent.getLatest(that.context.network).thenApply(updatedParent => {
+                                        target.getLatest(this.context.network).thenCompose(updatedTarget =>
+                                            clipboard.parent.getLatest(that.context.network).thenCompose(updatedParent =>
                                             clipboard.fileTreeNode.getLatest(that.context.network)
                                             .thenCompose(updatedFile => updatedFile.moveTo(updatedTarget, updatedParent, filePath, that.context, callbacks.supplier(() => that.confirmMove()))
 						.thenApply(function () {
@@ -3562,14 +3559,12 @@ module.exports = {
 							that.onUpdateCompletion.push(function () {
 								that.showSpinner = false;
 							});
-						}).exceptionally(function (throwable) {
+						})))).exceptionally(function (throwable) {
 							that.errorTitle = that.translate("DRIVE.MOVE.ERROR").replace("$NAME", name);
-							that.errorBody = throwable.getMessage();
+							that.errorBody = throwable.getMessage() || that.failureText(throwable);
 							that.showError = true;
 							that.showSpinner = false;
-						}));
-                                            });
-                                        });
+						});
                         this.clipboard.op = null;
 				} else if (clipboard.op == "copy") {
 					console.log("paste-copy");
@@ -3612,7 +3607,7 @@ module.exports = {
                                         });
                                     }).exceptionally(function (throwable) {
                                         that.errorTitle = that.translate("DRIVE.COPY.ERROR").replace("$NAME", clipboard.fileTreeNode.getName());
-                                        that.errorBody = throwable.getMessage();
+                                        that.errorBody = throwable.getMessage() || that.failureText(throwable);
                                         that.showError = true;
                                         that.showSpinner = false;
                                     });
@@ -4206,7 +4201,7 @@ module.exports = {
                     }).exceptionally(function(throwable) {
                         that.errorTitle = that.translate("DRIVE.MOVE.ERROR")
                             .replace("$NAME", dragged.fileTreeNode.getName());
-                        that.errorBody = throwable.getMessage();
+                        that.errorBody = throwable.getMessage() || that.failureText(throwable);
                         that.showError = true;
                         that.showSpinner = false;
                     });
@@ -4223,7 +4218,7 @@ module.exports = {
                     }).exceptionally(function(throwable) {
                         that.errorTitle = that.translate("DRIVE.COPY.ERROR")
                             .replace("$NAME", dragged.fileTreeNode.getName());
-                        that.errorBody = throwable.getMessage();
+                        that.errorBody = throwable.getMessage() || that.failureText(throwable);
                         that.showError = true;
                         that.showSpinner = false;
                     });

@@ -8,7 +8,8 @@ import java.util.*;
  *  nothing. A drag now carries its own, and the cut file is what Paste moves.
  *
  *  Then files pasted, alone and as a selection, and dropped, onto a folder whose row is still filling
- *  in. That did the same: the row stands in for a folder, and nothing can be moved into it.
+ *  in. That did the same: the row stands in for a folder, and nothing can be moved into it. And onto
+ *  one that another device has deleted, which has to be said.
  *
  *  Usage: java -cp ../server/Peergos.jar DragThenPasteTest.java [engine] [url]
  */
@@ -17,7 +18,7 @@ public class DragThenPasteTest {
     static final String RUN = Long.toString(System.currentTimeMillis() % 1_000_000);
     static final String FOLDER = "drag-paste-" + RUN, INTO = "into";
     static final String CUT = "cut-" + RUN + ".txt", DRAGGED = "dragged-" + RUN + ".txt";
-    static final List<String> LATER = List.of("later-1.txt", "later-2.txt", "later-3.txt", "later-4.txt");
+    static final List<String> LATER = List.of("later-1.txt", "later-2.txt", "later-3.txt", "later-4.txt", "later-5.txt");
 
     public static void main(String[] args) throws Exception {
         try {
@@ -127,6 +128,24 @@ public class DragThenPasteTest {
                     INTO, LATER.get(3));
             arrived(d, into, "dropped", LATER.subList(3, 4));
             System.out.println("  ok   a folder whose row is still filling in takes what is pasted and dropped on it");
+
+            // --- onto a folder another device has deleted -------------------------------------------
+            String left = LATER.get(4), filled = "window.__drive.files.length > 0 && window.__drive.files.every(f => ! f.isWrapper)";
+            Page.openPath(d, folder, FOLDER);
+            Page.waitForInDrive(d, left, 60_000);
+            d.waitForScript("the rows of " + FOLDER + " to fill in", filled, 60_000);
+            d.script(rows + "window.__into = into; into.remove(vm.currentDir, peergos.client.PathUtils.toPath(vm.path, arguments[0]), vm.context)"
+                    + ".thenApply(() => { window.__gone = true; }); return 1;", INTO);
+            d.waitForScript(INTO + " to be deleted", "window.__gone", 60_000);
+            for (String paste : List.of("vm.cut(); vm.selectedFiles = [window.__into]; vm.paste();",
+                    "vm.cutMultiSelect(); vm.multiSelectTargetFolder = window.__into; vm.pasteMultiSelect();",
+                    "vm.copyMultiSelect(); vm.multiSelectTargetFolder = window.__into; vm.pasteMultiSelect();")) {
+                d.script("const vm = window.__drive; vm.showError = false; vm.selectedFiles = vm.files.filter(f => f.getName() === arguments[0]);"
+                        + paste + " return 1;", left);
+                d.waitForScript("the drive to say why nothing went into a folder that is gone: " + paste,
+                        "window.__drive.showError && window.__drive.errorBody && ! window.__drive.showSpinner && " + filled, 60_000);
+            }
+            System.out.println("  ok   a folder deleted elsewhere: a paste onto it says so");
             System.out.println("PASS");
         } finally {
             if (own != null)
