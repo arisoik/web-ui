@@ -659,7 +659,7 @@ module.exports = {
 	    } else {
                 // Drive sub-apps
                 if (inDrive) {
-                    if (differentPath) {
+                    if (differentPath || that.$refs.appView.opening) {
                         whenListed(() => that.$refs.appView.openInApp(args, app));
                     } else
                         that.$refs.appView.openInApp(args, app);
