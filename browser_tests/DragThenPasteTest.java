@@ -12,8 +12,9 @@ import java.util.*;
  *  one that another device has deleted, which has to be said.
  *
  *  The header's Paste is for the folder on screen, whatever menu was opened and left before it, and the
- *  one in a folder's menu for that folder, though the listing was read again since. And a selection on
- *  its way goes on when an empty folder is opened, and from where it stopped.
+ *  one in a folder's menu for that folder, though the listing was read again since. A menu whose file is
+ *  not in the listing any more closes. And a selection on its way goes on when an empty folder is opened,
+ *  or a row can't be read, and from where it stopped; a copy that stopped is all of them again elsewhere.
  *
  *  Usage: java -cp ../server/Peergos.jar DragThenPasteTest.java [engine] [url]
  */
@@ -23,6 +24,10 @@ public class DragThenPasteTest {
     static final String FOLDER = "drag-paste-" + RUN, INTO = "into", EMPTY = "empty";
     static final String CUT = "cut-" + RUN + ".txt", DRAGGED = "dragged-" + RUN + ".txt";
     static final List<String> LATER = List.of("later-1.txt", "later-2.txt", "later-3.txt", "later-4.txt", "later-5.txt");
+    // the next call of a method fails, as when the connection is lost
+    static final String FAIL_ONCE = "const failOnce = (of, call) => { const real = of[call]; of[call] = () => { of[call] = real;"
+            + " const lost = peergos.shared.util.Futures.incomplete(); lost.completeExceptionally(java.lang.Throwable.of(new Error('the connection was lost')));"
+            + " return lost; }; };";
 
     public static void main(String[] args) throws Exception {
         try {
@@ -145,6 +150,8 @@ public class DragThenPasteTest {
                     d.waitForScript("the rows of " + INTO + " to fill in", filled, 60_000);
                     d.script("const vm = window.__drive; vm.selectedFiles = vm.files.filter(f => arguments[0].includes(f.getName()));"
                             + "vm.clipboard = {}; vm.clipboardMultiSelect = null; if (arguments[0].length > 1) vm.cutMultiSelect(); else vm.cut(); return 1;", cut);
+                    if (cut.size() == 1 && ! Boolean.FALSE.equals(d.script("return window.__drive.isPasteOptionAvailable;")))
+                        throw new AssertionError("The header offers to paste " + cut + " where it was cut: " + state(d));
                     Page.openPath(d, folder, FOLDER);
                     Page.waitForInDrive(d, INTO, 60_000);
                     d.waitForScript("the rows of " + FOLDER + " to fill in", filled, 60_000);
@@ -166,22 +173,26 @@ public class DragThenPasteTest {
             d.waitForScript(FOLDER + " to be read again", "window.__drive.files !== window.__read && " + filled, 60_000);
             d.script("document.querySelector('#paste-file').click(); return 1;");
             arrived(d, into, "pasted from a menu open while the listing was read again", List.of(CUT));
-            d.waitForScript("the rows of " + FOLDER + " to fill in", filled, 60_000);
-            openMenu(d, INTO);
-            d.script("history.back(); return 1;");
-            d.waitForScript("Back to " + INTO + " to close the menu", "window.__drive.currentDir.getName() === '" + INTO + "' && ! document.querySelector('.drive-menu')", 60_000);
+            for (String cut : List.of("", "vm.selectedFiles = vm.files.filter(f => ! f.isDirectory()); vm.cutMultiSelect();")) {
+                Page.openPath(d, folder, FOLDER);
+                Page.waitForInDrive(d, INTO, 60_000);
+                d.waitForScript("the rows of " + FOLDER + " to fill in", filled, 60_000);
+                d.script("const vm = window.__drive; " + cut + " return 1;");
+                openMenu(d, INTO);
+                d.script("history.back(); return 1;");
+                d.waitForScript("Back to " + INTO + " to close the menu", "window.__drive.currentDir.getName() === '" + INTO + "' && ! document.querySelector('.drive-menu')", 60_000);
+            }
             System.out.println("  ok   a folder's menu stays with it when the listing is read again, and closes on Back");
 
             // --- a selection on its way: an empty folder opened, a stop at the second file, Paste again ---
             List<String> three = LATER.subList(0, 3);
+            Page.openPath(d, folder + "/" + EMPTY, EMPTY);
             Page.openPath(d, folder, FOLDER);
             Page.waitForInDrive(d, INTO, 60_000);
             d.waitForScript("the rows of " + FOLDER + " to fill in", filled, 60_000);
-            d.script(rows + "vm.pickFromList(vm.files.filter(f => arguments[1].includes(f.getName()))); vm.cutMultiSelect();"
-                    + "const second = vm.clipboardMultiSelect.fileTreeNodes[1], real = second.getLatest;"
-                    + "second.getLatest = () => { second.getLatest = real; const lost = peergos.shared.util.Futures.incomplete();"
-                    + "  lost.completeExceptionally(java.lang.Throwable.of(new Error('the connection was lost'))); return lost; };"
-                    + "vm.multiSelectTargetFolder = into; vm.pasteMultiSelect(); vm.changePath(arguments[2]); return 1;", INTO, three, folder + "/" + EMPTY);
+            d.script(rows + FAIL_ONCE + "vm.pickFromList(vm.files.filter(f => arguments[1].includes(f.getName()))); vm.cutMultiSelect();"
+                    + "failOnce(vm.clipboardMultiSelect.fileTreeNodes[1], 'getLatest');"
+                    + "vm.multiSelectTargetFolder = into; vm.pasteMultiSelect(); history.back(); return 1;", INTO, three);
             d.waitForScript("the drive to say that the second file was not moved", "window.__drive.showError && ! window.__drive.showSpinner", 60_000);
             if (! Boolean.TRUE.equals(d.script("return window.__drive.currentDir.getName() === arguments[0] && window.__drive.selectedFiles.length === 0;", EMPTY)))
                 throw new AssertionError("What was ticked in " + folder + " is still ticked in an empty folder: " + state(d));
@@ -189,13 +200,57 @@ public class DragThenPasteTest {
             arrived(d, into, "pasted, stopped at the second and pasted again", three);
             System.out.println("  ok   a selection goes on in an empty folder, and from where it stopped");
 
+            // --- a copy that stopped at the second file, and Paste again in that folder, then in another ---
+            for (String next : List.of(folder + "/" + EMPTY, folder)) {
+                Page.openPath(d, into, INTO);
+                Page.waitForInDrive(d, three.get(0), 60_000);
+                d.waitForScript("the rows of " + INTO + " to fill in", filled, 60_000);
+                d.script("const vm = window.__drive;" + FAIL_ONCE + "vm.pickFromList(vm.files.filter(f => arguments[0].includes(f.getName()))); vm.copyMultiSelect();"
+                        + "failOnce(vm.clipboardMultiSelect.fileTreeNodes[1], 'copyTo'); return 1;", three);
+                Page.openPath(d, folder + "/" + EMPTY, EMPTY);
+                d.script("window.__drive.pasteToFolder(); return 1;");
+                d.waitForScript("the drive to say that the second file was not copied", "window.__drive.showError && ! window.__drive.showSpinner", 60_000);
+                d.script("window.__drive.showError = false; return 1;");
+                Page.openPath(d, next, next.equals(folder) ? FOLDER : EMPTY);
+                d.script("window.__drive.pasteToFolder(); return 1;");
+                arrived(d, next, "copied into " + EMPTY + ", stopped at the second and pasted again", three);
+                if (! next.equals(folder) && namesIn(d, next).size() != three.size())
+                    throw new AssertionError("Pasted again where it stopped, a copy began anew: " + namesIn(d, next));
+            }
+            System.out.println("  ok   a copy goes on from where it stopped, and another folder gets all of it");
+
+            // --- a selection on its way, while the rows of the folder on screen can't be read ---------
+            List<String> two = LATER.subList(3, 5);
+            d.waitForScript("the rows of " + FOLDER + " to fill in", filled, 60_000);
+            d.script(rows + FAIL_ONCE + "vm.pickFromList(vm.files.filter(f => arguments[1].includes(f.getName()))); vm.copyMultiSelect();"
+                    + "failOnce(Object.getPrototypeOf(vm.currentDir), 'getChildrenFromCaps');"
+                    + "vm.multiSelectTargetFolder = into; vm.pasteMultiSelect(); return 1;", INTO, two);
+            arrived(d, into, "pasted while the rows of " + FOLDER + " couldn't be read", two);
+            System.out.println("  ok   a selection goes on when the rows of the folder on screen can't be read");
+
+            // --- a menu opened after Back, before that folder answers, on a name that is in it, too ---
+            Page.openPath(d, into, INTO);
+            Page.openPath(d, folder, FOLDER);
+            Page.waitForInDrive(d, INTO, 60_000);
+            d.waitForScript("the rows of " + FOLDER + " to fill in", filled, 60_000);
+            d.script("const t = Object.getPrototypeOf(window.__drive.currentDir), real = t.getChildrenCapabilities;"
+                    + "t.getChildrenCapabilities = function(...args) { t.getChildrenCapabilities = real; const answer = peergos.shared.util.Futures.incomplete();"
+                    + "  window.__answer = () => real.apply(this, args).thenApply(caps => answer.complete(caps)); return answer; }; history.back(); return 1;");
+            d.waitForScript(INTO + " to be asked for", "typeof window.__answer === 'function'", 60_000);
+            openMenu(d, three.get(0));
+            d.script("window.__answer(); return 1;");
+            d.waitForScript("the menu of a file in " + FOLDER + " to close when " + INTO + ", which has one of that name, is shown",
+                    "window.__drive.files.some(f => f.getName() === '" + CUT + "') && " + filled + " && ! document.querySelector('.drive-menu')", 60_000);
+            System.out.println("  ok   a menu opened before Back answers doesn't go to a file of the same name");
+
             // --- onto a folder another device has deleted -------------------------------------------
             Page.openPath(d, folder, FOLDER);
             Page.waitForInDrive(d, left, 60_000);
             d.waitForScript("the rows of " + FOLDER + " to fill in", filled, 60_000);
+            openMenu(d, INTO);
             d.script(rows + "window.__into = into; into.remove(vm.currentDir, peergos.client.PathUtils.toPath(vm.path, arguments[0]), vm.context)"
-                    + ".thenApply(() => { window.__gone = true; }); return 1;", INTO);
-            d.waitForScript(INTO + " to be deleted", "window.__gone", 60_000);
+                    + ".thenApply(() => { window.__gone = true; vm.updateCurrentDir(); }); return 1;", INTO);
+            d.waitForScript(INTO + " to be deleted, and its menu to close", "window.__gone && ! document.querySelector('.drive-menu')", 60_000);
             for (String paste : List.of("vm.cut(); vm.selectedFiles = [window.__into]; vm.paste();",
                     "vm.cutMultiSelect(); vm.multiSelectTargetFolder = window.__into; vm.pasteMultiSelect();",
                     "vm.copyMultiSelect(); vm.multiSelectTargetFolder = window.__into; vm.pasteMultiSelect();")) {

@@ -1132,8 +1132,11 @@ module.exports = {
 		// an empty selection is not a selection, whichever way it emptied: on the length, as
 		// a watch on the array itself misses a splice
 		"selectedFiles.length"(count) {
-			if (count == 0)
+			if (count == 0) {
 				this.picking = false;
+				// a menu whose file has gone would paste into the folder on screen
+				this.closeMenu();
+			}
 		},
 
 		// manually encode currentDir dependencies to get around infinite dependency chain issues with async-computed methods
@@ -1149,6 +1152,7 @@ module.exports = {
 		path(newPath, oldPath) {
             // one left open is for a file of the folder just left
             this.closeMenu();
+            this.closePasteMenu();
             this.updateCurrentDir();
 		},
 		forceSharedRefreshWithUpdate(newCounter, oldCounter) {
@@ -2007,7 +2011,7 @@ module.exports = {
                                             // Copy or Cut that follows it does nothing; one from an earlier listing goes.
                                             // A menu that is open stays with its file.
                                             let menuFile = that.menuTarget;
-                                            that.selectedFiles = menuFile != null ? that.files.filter(f => f.getName() == menuFile.getName()) :
+                                            that.selectedFiles = menuFile != null ? that.files.filter(f => f.cap.equals(menuFile.cap)) :
                                                 that.selectedFiles.filter(f => that.files.indexOf(f) >= 0);
                                         }
                                         if (callback != null) {
@@ -2015,7 +2019,11 @@ module.exports = {
                                         }
                                     }
                                            
-                                }}, that.context.crypto.hasher, that.context.network);
+                                }}, that.context.crypto.hasher, that.context.network).exceptionally(t => console.log(t)).thenApply(() => {
+                                    // a row that couldn't be read stays as it is, and what waits for the listing goes on
+                                    if (remaining.count > 0 && callback != null)
+                                        callback();
+                                });
                             }).exceptionally(function (throwable) {
 				that.folderNotOpened("/" + that.path.join("/"), throwable, selectedFilename, callback);
 			    });
@@ -3379,6 +3387,9 @@ module.exports = {
             if (this.clipboard.fileTreeNode != null && this.clipboard.fileTreeNode.samePointer(target)) {
                 return false;
             }
+            // what was cut in the folder on screen is there already
+            if (chosen.length == 0 && this.clipboard.op == "cut" && this.clipboard.path == this.getPath)
+                return false;
 
             return target.isWritable() && target.isDirectory();
         },
@@ -3436,9 +3447,11 @@ module.exports = {
             let name = 'multiselect-' + this.uuid();
             let title = clipboard.op == "cut" ?
                 this.translate("DRIVE.MOVING.TITLE") : this.translate("DRIVE.COPYING.TITLE");
+            // a copy that stopped goes on from there in the same folder, and into another one goes all of it
+            let from = clipboard.stoppedIn == target.toLink() ? clipboard.stoppedAt : 0;
             let progress = {
                 title: title,
-                done:0,
+                done:from,
                 max:clipboard.fileTreeNodes.length,
                 name:name,
             };
@@ -3487,19 +3500,20 @@ module.exports = {
                     }
                 } else {
                     let sizeFuture = peergos.shared.util.Futures.incomplete();
-                    this.reduceSizeCalculation(0, clipboard.path, clipboard.fileTreeNodes, 0, sizeFuture);
+                    this.reduceSizeCalculation(from, clipboard.path, clipboard.fileTreeNodes, 0, sizeFuture);
                     sizeFuture.thenApply(res => {
                         if (res) {
                             let copyFuture = peergos.shared.util.Futures.incomplete();
-                            that.reduceCopy(0, clipboard.fileTreeNodes, target, multiSelectParams, copyFuture);
+                            that.reduceCopy(from, clipboard.fileTreeNodes, target, multiSelectParams, copyFuture);
                             copyFuture.thenApply(res2 => {
                                 if (res2) {
                                     that.showSpinner = false;
                                     clipboard.op = null;
                                     that.selectedFiles = [];
                                 } else {
-                                    // the copy stopped at an item, and the error dialog says which: another Paste goes on from it
-                                    clipboard.fileTreeNodes = clipboard.fileTreeNodes.slice(progress.done);
+                                    // the copy stopped at an item, and the error dialog says which
+                                    clipboard.stoppedIn = target.toLink();
+                                    clipboard.stoppedAt = progress.done;
                                     that.$toast.dismiss(name);
                                 }
                             });
