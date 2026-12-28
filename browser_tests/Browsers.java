@@ -61,6 +61,8 @@ public class Browsers {
             d = start(engine, downloadDir, headless);
             try {
                 d.script("return 1;");
+                if (engine == Engine.FIREFOX && isWindows())
+                    ((MarionetteDriver) d).startProcesses();
                 return d;
             } catch (RuntimeException e) {
                 unusable = e;
