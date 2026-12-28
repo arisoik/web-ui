@@ -10,7 +10,7 @@ import java.util.*;
 /** A sign-in kept on one device ends when the password is changed on another: the app asks to sign in again and
  *  forgets the saved keys. One saved before the salt was kept with it opens as before, and takes the salt then.
  *  While one opens the page says so, with no form on it at any moment: a password manager would act on it. When it
- *  can't open, the form is back.
+ *  can't open, the form is back. One found late doesn't take over from somebody who has signed in meanwhile.
  *
  *  Usage: java -cp ../server/Peergos.jar PasswordChangeSignOutTest.java [engine] [peergos url]
  */
@@ -39,9 +39,19 @@ public class PasswordChangeSignOutTest {
             UserContext.signUp(me, PASSWORD, "", network.clear(), crypto).join();
             d.setWindowRect(1280, 900);
 
-            keepSignIn(d, url, me, PASSWORD);
+            // as in firefox on a slow disk: the page's test of the browser's database answers only after the sign-in
+            openForm(d, url);
+            d.waitForScript("the page's account cache", "!!accountStoreCache", 60_000);
+            d.script("const real = isIndexedDBAvailable; window.__answer = peergos.shared.util.Futures.incomplete();"
+                    + " window.isIndexedDBAvailable = () => window.__answer; accountStoreCache.isCachingEnabled = false;"
+                    + " accountStoreCache.init(); window.isIndexedDBAvailable = real; return 1;");
+            keep(d, me, PASSWORD);
+            // read back, which waits for what the sign-in saves now
+            d.script("window.__answer.complete(true); window.__read = false;"
+                    + " directGetEntryDataFromCacheProm(arguments[0]).thenApply(x => window.__read = true); return 1;", me);
+            d.waitForScript("the account's data to be read back", "window.__read", 30_000);
             expectSignedIn(d, url);
-            System.out.println("  ok   a kept sign-in opens again while the password is the same");
+            System.out.println("  ok   a kept sign-in opens again while the password is the same, also one done before the browser's database was ready");
             expectNoForm(d, url, proxy);
             System.out.println("  ok   it says it is signing in, and shows no form meanwhile");
             expectFormWhenItFails(d, url, proxy);
@@ -73,6 +83,26 @@ public class PasswordChangeSignOutTest {
             changePassword(network, crypto, me, third, "a-fourth-test-password");
             expectEnded(d, url);
             System.out.println("  ok   it takes the account's salt when it opens, so the next change ends it");
+
+            keepSignIn(d, url, me, "a-fourth-test-password");
+            // somebody else opens the sign-in tab, and signs in before the browser's database has told of that one
+            String other = "paul" + me.substring(5);
+            UserContext.signUp(other, PASSWORD, "", network.clear(), crypto).join();
+            d.navigate(url + "/?signup=true");
+            d.waitForScript("the sign up page", "document.querySelector('.tabs__header li.active') && !!accountStoreCache", 60_000);
+            d.script("window.__real = isIndexedDBAvailable; window.__answer = peergos.shared.util.Futures.incomplete();"
+                    + " window.isIndexedDBAvailable = () => window.__answer; window.rootKeyCache = null;"
+                    + " [...document.querySelectorAll('.tabs__header button')].find(t => t.textContent.trim() === 'Login').click(); return 1;");
+            Page.login(d, other, PASSWORD);
+            d.script("window.isIndexedDBAvailable = window.__real; window.__answer.complete(true); return 1;");
+            WebDriver.sleep(3000);
+            String shown = (String) d.script("return document.querySelector('.drive-user span').textContent.trim();");
+            if (! shown.equals(other))
+                throw new AssertionError("Somebody who has signed in should stay in their account, and it is that of " + shown);
+            expectForgotten(d);
+            d.navigate(url + "/");
+            d.waitForScript("the sign in form", FORM, 60_000);
+            System.out.println("  ok   somebody else who signs in before the database is ready stays signed in, and the one kept before is forgotten");
             System.out.println("PASS");
         } finally {
             proxy.stop();
@@ -82,8 +112,16 @@ public class PasswordChangeSignOutTest {
     }
 
     static void keepSignIn(WebDriver d, String url, String username, String password) {
+        openForm(d, url);
+        keep(d, username, password);
+    }
+
+    static void openForm(WebDriver d, String url) {
         d.navigate(url + "/");
         d.waitForScript("the sign in form", "!!document.querySelector('input[name=stayLoggedIn]')", 60_000);
+    }
+
+    static void keep(WebDriver d, String username, String password) {
         d.script("const box = document.querySelector('input[name=stayLoggedIn]'); if (! box.checked) box.click(); return 1;");
         Page.login(d, username, password);
         d.script("window.__saved = null; return 1;");
@@ -97,6 +135,10 @@ public class PasswordChangeSignOutTest {
         d.waitForScript("being asked to sign in again", "[...document.querySelectorAll('.Vue-Toastification__toast')]"
                 + ".some(t => t.textContent.includes('Your password was changed - please sign in again'))", 60_000);
         d.waitForScript("the sign in form", FORM, 30_000);
+        expectForgotten(d);
+    }
+
+    static void expectForgotten(WebDriver d) {
         d.script("window.__saved = null; getRootKeyEntryFromCacheProm()"
                 + ".thenApply(k => window.__saved = k == null ? 'gone' : 'kept'); return 1;");
         d.waitForScript("the saved keys to be forgotten", "window.__saved === 'gone'", 30_000);
@@ -104,7 +146,10 @@ public class PasswordChangeSignOutTest {
 
     static void expectSignedIn(WebDriver d, String url) {
         d.navigate(url + "/");
-        d.waitForScript("the kept sign-in to open", "/upgrade/i.test(document.body.innerText)", 300_000);
+        String shown = d.waitUntil("the kept sign-in to open", () -> (String) d.scriptQuiet("const t = document.body.innerText;"
+                + " return /upgrade/i.test(t) ? 'open' : t.includes('please sign in again') ? t : null"), 300_000);
+        if (! shown.equals("open"))
+            throw new AssertionError("The kept sign-in was refused: " + shown);
     }
 
     /** On a slow connection, which leaves time to see what the page shows before the server has answered. */
