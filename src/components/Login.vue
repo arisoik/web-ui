@@ -95,6 +95,7 @@ module.exports = {
 	},
 	// another tab is opened, as by a link to sign up, and its form shows whatever this one was to do
 	beforeUnmount() {
+		this.closed = true;
 		this.$emit('stage', 'form');
 	},
 	methods: {
@@ -129,7 +130,9 @@ module.exports = {
                     that.isLoggingIn = false;
                     that.autoLoggingIn = false;
                 };
-                getRootKeyEntryFromCacheProm().thenCompose(rootKeyPair => that.forgetIfPasswordChanged(rootKeyPair)).thenApply(function (rootKeyPair) {
+                // a browser's database can be slow to answer: whoever signs in or up by hand meanwhile isn't moved to the kept account
+                getRootKeyEntryFromCacheProm().thenApply(kept => that.isLoggingIn || that.closed ? null : kept)
+                .thenCompose(rootKeyPair => that.forgetIfPasswordChanged(rootKeyPair)).thenApply(function (rootKeyPair) {
                     if (rootKeyPair != null) {
                         that.autoLoggingIn = true;
                         let loginRoot = peergos.shared.crypto.symmetric.SymmetricKey.fromByteArray(rootKeyPair.rootKey);
@@ -249,9 +252,10 @@ module.exports = {
 				 { accept: (x) => (that.$toast.info(x,{ id: 'login', timeout:false })) }
 				)
 				.thenApply(function (context) {
-                    // one kept from an earlier sign-in, maybe someone else's, would sign in at the next start
+                    // one kept from an earlier sign-in, maybe someone else's, would sign in at the next start.
+                    // Read first, as that waits for the database, and clearing doesn't
                     if (! that.stayLoggedIn)
-                        clearRootKeyCacheFully(() => {});
+                        getRootKeyEntryFromCacheProm().exceptionally(t => null).thenApply(() => clearRootKeyCacheFully(() => {}));
                     that.postLogin(creationStart, context);
 				})
 				.exceptionally(function (throwable) {
