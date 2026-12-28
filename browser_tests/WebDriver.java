@@ -94,6 +94,7 @@ public interface WebDriver extends AutoCloseable {
             }
             sleep(250);
         }
+        StallReport.print(this, what, timeoutMillis);
         throw new IllegalStateException("Timed out after " + timeoutMillis + "ms waiting for " + what,
                 last);
     }
