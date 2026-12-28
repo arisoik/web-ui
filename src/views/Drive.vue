@@ -1150,8 +1150,10 @@ module.exports = {
 		},
 
 		path(newPath, oldPath) {
-            // one left open is for a file of the folder just left
-            this.closeMenu();
+            // Back comes here without changePath: what is open or ticked is for the folder just left, whose rows
+            // stay until the new one answers, and what is done to one by then is done under the new path
+            this.showSpinner = true;
+            this.selectedFiles = [];
             this.closePasteMenu();
             this.updateCurrentDir();
 		},
@@ -1740,6 +1742,9 @@ module.exports = {
                             return;
                         that.openArchiveAt(archiveFile, archivePath, entryPath, selectedFilename, callback);
                     }, function() {
+                        if (that.movedOnFrom(path, callback))
+                            return;
+                        that.showSpinner = false;
                         that.$toast.error(that.translate("DRIVE.MISSING.FOLDER"));
                         if (!that.isSecretLink && path.startsWith("/" + that.context.username)) {
                             if (path.endsWith("/"))
@@ -1772,6 +1777,8 @@ module.exports = {
 		 *  view goes back up to the parent, which was readable, since the path already names
 		 *  the folder. */
 		folderNotOpened(path, throwable, selectedFilename, callback) {
+		    if (this.movedOnFrom(path.endsWith("/") ? path : path + "/", callback))
+			return;
 		    this.showSpinner = false;
 		    loginReads.finish(this.context);
 		    let message = this.noteOffline(throwable) || this.$store.state.offline ?
@@ -1945,10 +1952,10 @@ module.exports = {
                                             callback();
                                        }
 			    }).exceptionally(function (throwable) {
-				that.folderNotOpened("/" + that.path.join("/"), throwable, selectedFilename, callback);
+				that.folderNotOpened(listedPath.slice(0, -1), throwable, selectedFilename, callback);
 			    });
                         }).exceptionally(function (throwable) {
-			    that.folderNotOpened("/" + that.path.join("/"), throwable, selectedFilename, callback);
+			    that.folderNotOpened(listedPath.slice(0, -1), throwable, selectedFilename, callback);
 			});
 			
                         current.getChildrenCapabilities(that.context.crypto.hasher, that.context.network).thenApply(function(childCaps) {
@@ -2025,10 +2032,10 @@ module.exports = {
                                         callback();
                                 });
                             }).exceptionally(function (throwable) {
-				that.folderNotOpened("/" + that.path.join("/"), throwable, selectedFilename, callback);
+				that.folderNotOpened(listedPath.slice(0, -1), throwable, selectedFilename, callback);
 			    });
 			}).exceptionally(function (throwable) {
-				that.folderNotOpened("/" + that.path.join("/"), throwable, selectedFilename, callback);
+				that.folderNotOpened(listedPath.slice(0, -1), throwable, selectedFilename, callback);
 			});
 		},
 
