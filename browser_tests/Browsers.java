@@ -176,6 +176,7 @@ public class Browsers {
         // the tests keep the process model people run with.
         if (isWindows())
             prefs.add("user_pref(\"fission.autostart\", false);");
+            prefs.add("user_pref(\"dom.ipc.keepProcessesAlive.web\", 1);");
         prefs.add("");
         Files.writeString(profile.resolve("user.js"), String.join("\n", prefs));
 
