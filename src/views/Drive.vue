@@ -1193,7 +1193,7 @@ module.exports = {
 				this.processPending();
 			} else {
 				for (var i = 0; i < oldFiles.length; i++)
-					if (!oldFiles[i].samePointer(newFiles[i]))
+					if (newFiles[i].isWrapper || !oldFiles[i].samePointer(newFiles[i]))
 						return this.processPending();
 			}
 		}
@@ -1804,7 +1804,7 @@ module.exports = {
 		},
 
 		/** The drive stays at a folder it couldn't open. Nothing of the one before it does: what is done to
-		 *  a file goes by the path. A refresh that failed leaves its files. What waits goes on. */
+		 *  a file goes by the path. A refresh that failed leaves its files. What waits on the callback goes on. */
 		stayUnopened(callback) {
 		    if (this.opening) {
 			this.opening = false;

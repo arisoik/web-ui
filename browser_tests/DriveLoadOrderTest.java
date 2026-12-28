@@ -197,7 +197,23 @@ public class DriveLoadOrderTest {
             d.script("window.__release(); return 1;");
             d.waitForScript(IN_SLOW + ", asked for while its folder was loading, to be shown", "window.__drive.showHexViewer && window.__drive.viewerFile !== null", 60_000);
             d.script("window.__drive.closeApps(); return 1;");
+            // so it does when its folder was left with its rows still loading, and is back before the other one has answered
+            fromSlow(d, home);
+            hold(d, FOLDER, "getChildrenFromCaps", OF_SLOW, "answer.complete(r)");
+            d.script("window.__drive.updateCurrentDir(); return 1;");
+            d.waitForScript("rows that stay as they are", "typeof window.__release === 'function'", 60_000);
+            hold(d, FOLDER, "getLatest", "String(this.getName()) === '" + OTHER + "'", "answer.complete(r)");
+            address(d, "Drive", home + OTHER, "");
+            address(d, "hex", home + SLOW, IN_SLOW);
+            d.waitForScript(IN_SLOW + ", asked for as its folder's rows were still loading, to be shown", "window.__drive.showHexViewer && window.__drive.viewerFile !== null", 60_000);
+            d.script("window.__drive.closeApps(); return 1;");
             System.out.println("  ok   a file asked for before its folder is listed, as by Forward twice, opens once it is");
+
+            fromHome(d, home, me.name());
+            leftBeforeItAnswers(d, home, FOLDER, "getLatest", OF_SLOW, "window.__drive.openFileOrDir('hex', arguments[0], {filename: '" + IN_OTHER + "'});");
+            if (! Boolean.TRUE.equals(d.script("return window.__drive.viewerFile === null;")))
+                throw new AssertionError("A file asked for in " + SLOW + ", which was left before it was listed, opened the one of that name in " + OTHER);
+            System.out.println("  ok   and doesn't open over the next folder, where its own was left before that");
 
             fromHome(d, home, me.name());
             listed(d);
