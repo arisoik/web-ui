@@ -1147,6 +1147,8 @@ module.exports = {
 		},
 
 		path(newPath, oldPath) {
+            // one left open is for a file of the folder just left
+            this.closeMenu();
             this.updateCurrentDir();
 		},
 		forceSharedRefreshWithUpdate(newCounter, oldCounter) {
@@ -2003,7 +2005,10 @@ module.exports = {
                                         } else {
                                             // A pick made on this listing while its entries were loading stands, or the
                                             // Copy or Cut that follows it does nothing; one from an earlier listing goes.
-                                            that.selectedFiles = that.selectedFiles.filter(f => that.files.indexOf(f) >= 0);
+                                            // A menu that is open stays with its file.
+                                            let menuFile = that.menuTarget;
+                                            that.selectedFiles = menuFile != null ? that.files.filter(f => f.getName() == menuFile.getName()) :
+                                                that.selectedFiles.filter(f => that.files.indexOf(f) >= 0);
                                         }
                                         if (callback != null) {
                                             callback();

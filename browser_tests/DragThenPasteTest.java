@@ -11,8 +11,9 @@ import java.util.*;
  *  in. That did the same: the row stands in for a folder, and nothing can be moved into it. And onto
  *  one that another device has deleted, which has to be said.
  *
- *  The header's Paste is for the folder on screen, whatever menu was opened and left before it. And a
- *  selection on its way goes on when an empty folder is opened, and from where it stopped.
+ *  The header's Paste is for the folder on screen, whatever menu was opened and left before it, and the
+ *  one in a folder's menu for that folder, though the listing was read again since. And a selection on
+ *  its way goes on when an empty folder is opened, and from where it stopped.
  *
  *  Usage: java -cp ../server/Peergos.jar DragThenPasteTest.java [engine] [url]
  */
@@ -147,9 +148,7 @@ public class DragThenPasteTest {
                     Page.openPath(d, folder, FOLDER);
                     Page.waitForInDrive(d, INTO, 60_000);
                     d.waitForScript("the rows of " + FOLDER + " to fill in", filled, 60_000);
-                    d.script("[...document.querySelectorAll('.grid-card')].find(c => c.querySelector('.card__name').textContent.trim() === arguments[0])"
-                            + ".querySelector('.card__menu').click(); return 1;", row);
-                    d.waitForScript("the menu of " + row + ", with the focus in it", "document.activeElement.closest('.drive-menu')", 20_000);
+                    openMenu(d, row);
                     d.script("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return 1;");
                     d.waitForScript("the menu to close", "! window.__drive.viewMenu && ! window.__drive.viewPasteMenu", 20_000);
                     if (! Boolean.TRUE.equals(d.script("return window.__drive.isPasteOptionAvailable;")))
@@ -158,6 +157,20 @@ public class DragThenPasteTest {
                     arrived(d, folder, "pasted from the header, the menu of " + row + " opened and left before it", cut);
                 }
             System.out.println("  ok   the header's Paste goes into the folder on screen");
+
+            // --- a folder's menu open while the listing is read again, as an upload's end does, and on Back ---
+            d.waitForScript("the rows of " + FOLDER + " to fill in", filled, 60_000);
+            d.script(rows + "vm.selectedFiles = [row(arguments[1])]; vm.clipboardMultiSelect = null; vm.cut(); return 1;", INTO, CUT);
+            openMenu(d, INTO);
+            d.script("window.__read = window.__drive.files; window.__drive.updateCurrentDir(); return 1;");
+            d.waitForScript(FOLDER + " to be read again", "window.__drive.files !== window.__read && " + filled, 60_000);
+            d.script("document.querySelector('#paste-file').click(); return 1;");
+            arrived(d, into, "pasted from a menu open while the listing was read again", List.of(CUT));
+            d.waitForScript("the rows of " + FOLDER + " to fill in", filled, 60_000);
+            openMenu(d, INTO);
+            d.script("history.back(); return 1;");
+            d.waitForScript("Back to " + INTO + " to close the menu", "window.__drive.currentDir.getName() === '" + INTO + "' && ! document.querySelector('.drive-menu')", 60_000);
+            System.out.println("  ok   a folder's menu stays with it when the listing is read again, and closes on Back");
 
             // --- a selection on its way: an empty folder opened, a stop at the second file, Paste again ---
             List<String> three = LATER.subList(0, 3);
@@ -210,6 +223,12 @@ public class DragThenPasteTest {
         Page.waitForInDrive(d, INTO, 60_000);
         d.script("window.__drive.files.filter(f => ! f.isDirectory()).forEach(f => f.getFile()); return 1;");
         d.waitForScript("the files' rows to fill in", "window.__drive.files.every(f => f.isWrapper === f.isDirectory())", 60_000);
+    }
+
+    static void openMenu(WebDriver d, String name) {
+        d.script("[...document.querySelectorAll('.grid-card')].find(c => c.querySelector('.card__name').textContent.trim() === arguments[0])"
+                + ".querySelector('.card__menu').click(); return 1;", name);
+        d.waitForScript("the menu of " + name + ", with the focus in it", "document.activeElement.closest('.drive-menu')", 20_000);
     }
 
     static void arrived(WebDriver d, String into, String how, List<String> names) {
