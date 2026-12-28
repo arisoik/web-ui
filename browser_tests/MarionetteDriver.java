@@ -40,8 +40,8 @@ public class MarionetteDriver implements WebDriver {
         this(port, browser, marker, null);
     }
 
-    /** relaunch, when given, starts another browser like this one: used once when a fresh
-     *  browser's first load is lost, since that browser rarely recovers on its own. */
+    /** relaunch, when given, starts another browser like this one: used when a fresh browser's
+     *  first load is lost or is the only one it can do, as that browser rarely recovers on its own. */
     public MarionetteDriver(int port, Process browser, String marker, java.util.function.Supplier<Browsers.Launched> relaunch) {
         this.browser = browser;
         this.marker = marker;
@@ -412,6 +412,16 @@ public class MarionetteDriver implements WebDriver {
             try {
                 commandWithRecovery("WebDriver:Navigate", Map.of("url", url));
                 settle();
+                // On a windows runner about one fresh browser in forty loads its first page and can't start another
+                // process after it, so the next page, app or download that needs one never comes. What gives it
+                // away is that the spare process firefox keeps ready is missing. The page is opened again in
+                // another browser, so a test whose first page opens only once opens another before it.
+                if (first && relaunch != null && attempt + 1 < attempts && Browsers.isWindows() && ! hasSpareProcess()) {
+                    System.out.println("  the browser has no spare process, starting a fresh one");
+                    relaunchBrowser();
+                    setPageLoadTimeout(timeout);
+                    continue;
+                }
                 return;
             } catch (IllegalStateException e) {
                 boolean timedOut = String.valueOf(e.getMessage()).contains("timed out");
@@ -454,6 +464,17 @@ public class MarionetteDriver implements WebDriver {
             }
         }
         throw new IllegalStateException(last.getMessage() + "\n  " + whyTheLoadHung(url), last);
+    }
+
+    private boolean hasSpareProcess() {
+        long end = System.currentTimeMillis() + 15_000;
+        while (! chromeQuiet("return ChromeUtils.requestProcInfo().then(info => info.children.map(c => c.type).join());")
+                .contains("preallocated")) {
+            if (System.currentTimeMillis() > end)
+                return false;
+            WebDriver.sleep(200);
+        }
+        return true;
     }
 
     private boolean stopLoading() {

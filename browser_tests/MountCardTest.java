@@ -30,6 +30,7 @@ public class MountCardTest {
         me = Fixtures.account(url);
         try (WebDriver d = Browsers.launch(Browsers.engine(engine), Temp.directory("peergos-mountcard-"), headless)) {
             d.setWindowRect(390, 844);
+            d.navigate(url + "/"); // a first page can be opened twice, and the launch page opens only once
             // opened as the apps open it, or the mount's own settings are refused and show as an error
             d.navigate(Server.launchUrl(url));
             d.waitForScript("login form", "document.querySelector('input[name=username]')", 60_000);

@@ -46,6 +46,7 @@ public class SecretLinkUnavailableTest {
             owner.deleteSecretLink(deleted.label, PathUtil.get(path), false).join();
 
             String onceLink = url + "/" + once.toLinkString(owner.signer.publicKeyHash);
+            d.navigate(url + "/"); // a first page can be opened twice, and this link opens only once
             open(d, onceLink);
             d.waitForScript("the folder behind the link", "document.body.innerText.includes('" + folder + "')", 60_000);
             System.out.println("  ok   a link limited to one use opens the first time");

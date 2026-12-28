@@ -62,6 +62,7 @@ public class SyncStopLinkTest {
         Fixtures.Account me = Fixtures.account(url);
         try (WebDriver d = Browsers.launch(Browsers.engine(engine), Temp.directory("peergos-syncstop-"), headless)) {
             d.setWindowRect(1280, 900);
+            d.navigate(url + "/"); // a first page can be opened twice, and the launch page opens only once
             // opened as the apps open it, or the sync api refuses the page
             d.navigate(Server.launchUrl(url));
             d.waitForScript("login form", "document.querySelector('input[name=username]')", 60_000);
