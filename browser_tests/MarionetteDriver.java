@@ -466,6 +466,13 @@ public class MarionetteDriver implements WebDriver {
     }
 
     private boolean hasSpareProcess() {
+        long t0 = System.nanoTime();
+        boolean there = spareProcess();
+        System.out.println("  SPARE " + there + " after " + (System.nanoTime() - t0) / 1_000_000 + " ms");
+        return there;
+    }
+
+    private boolean spareProcess() {
         long end = System.currentTimeMillis() + 15_000;
         while (! chromeQuiet("return ChromeUtils.requestProcInfo().then(info => info.children.map(c => c.type).join());")
                 .contains("preallocated")) {
