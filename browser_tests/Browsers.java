@@ -50,7 +50,7 @@ public class Browsers {
         // first, and returning that one unchecked only moves the failure into the test.
         for (int attempt = 0; attempt < 3; attempt++) {
             if (d != null) {
-                System.out.println("  note: the browser came up with no window to drive,"
+                System.out.println("  note: the browser came up unusable,"
                         + " starting another (" + unusable.getMessage() + ")");
                 try {
                     d.close();
@@ -61,6 +61,8 @@ public class Browsers {
             d = start(engine, downloadDir, headless);
             try {
                 d.script("return 1;");
+                if (engine == Engine.FIREFOX && isWindows())
+                    ((MarionetteDriver) d).startProcesses();
                 return d;
             } catch (RuntimeException e) {
                 unusable = e;
@@ -68,7 +70,7 @@ public class Browsers {
         }
         // Handed back rather than thrown: every command recovers on its own, and a browser
         // that would not answer here has come good by the time a test asks it for something.
-        System.out.println("  note: three browsers in a row came up with no window to drive,"
+        System.out.println("  note: three browsers in a row came up unusable,"
                 + " carrying on with the last (" + unusable.getMessage() + ")");
         return d;
     }
