@@ -114,6 +114,7 @@ module.exports = {
                 return that.buildArchiveEntry(archive, entry);
             });
             this.showSpinner = false;
+            this.opening = false;
             this.selectedFiles = selectedFilename == null ?
                 [] :
                 this.files.filter(function(f) { return f.getName() == selectedFilename; });
