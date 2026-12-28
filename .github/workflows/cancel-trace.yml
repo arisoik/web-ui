@@ -1,0 +1,73 @@
+name: Cancel trace
+
+# Experiment only, never for a pull request: where a request that never gets its answer is stuck, on GitHub's Windows machine
+on:
+  push:
+    branches: ['ci/cancel-trace*']
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+    - uses: actions/setup-java@v5
+      with:
+        distribution: zulu
+        java-version: 25
+    - name: Install ant
+      run: command -v ant >/dev/null || (sudo apt-get update && sudo apt-get install -y ant)
+    - name: Build server and web ui
+      run: ant -noinput -buildfile build.xml peergos_submodule_sync dist
+    - uses: actions/upload-artifact@v7
+      with:
+        name: server
+        path: server/
+        retention-days: 3
+
+  loop:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        log: ['', 'timestamp,nsHttp:5,nsSocketTransport:3']
+        shard: [1, 2, 3, 4]
+    runs-on: windows-latest
+    name: firefox ${{ matrix.log && 'with its log' || 'plain' }} ${{ matrix.shard }}
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v6
+    - uses: actions/setup-java@v5
+      with:
+        distribution: zulu
+        java-version: 25
+    - uses: actions/download-artifact@v8
+      with:
+        name: server
+        path: server
+    - name: Install firefox (windows)
+      shell: bash
+      run: |
+        if [ ! -f "/c/Program Files/Mozilla Firefox/firefox.exe" ]; then
+          choco install firefox -y --no-progress
+        fi
+    - name: Loop
+      working-directory: browser_tests
+      shell: bash
+      env:
+        HEADLESS: '1'
+        PEERGOS_TEST_SLOW: '1'
+        LOG: ${{ matrix.log }}
+        ODD_DIR: ${{ runner.temp }}\odd
+      run: |
+        if [ -n "$LOG" ]; then
+          mkdir -p "$RUNNER_TEMP/moz"
+          export MOZ_LOG="$LOG" MOZ_DIR="$RUNNER_TEMP\\moz" MOZ_LOG_FILE="$RUNNER_TEMP\\moz\\ff-%PID"
+        fi
+        java -cp ../server/Peergos.jar CancelTrace.java firefox 35 true
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: odd-${{ matrix.log && 'log' || 'plain' }}-${{ matrix.shard }}
+        path: ${{ runner.temp }}/odd
+        if-no-files-found: ignore
+        retention-days: 7

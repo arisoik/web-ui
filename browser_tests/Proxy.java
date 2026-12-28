@@ -112,7 +112,27 @@ public class Proxy {
         ex.close();
     }
 
+    static final Queue<String> trace = new ConcurrentLinkedQueue<>();
+    private static final java.util.concurrent.atomic.AtomicInteger ids = new java.util.concurrent.atomic.AtomicInteger();
+
+    private static void trace(int id, String what) {
+        trace.add(System.currentTimeMillis() + " #" + id + " " + what);
+    }
+
     private void forward(HttpExchange ex) throws IOException {
+        int id = ids.incrementAndGet();
+        trace(id, "arrived " + ex.getRequestMethod() + " " + ex.getRequestURI().getRawPath() + " length "
+                + ex.getRequestHeaders().getFirst("Content-Length") + " from " + ex.getRemoteAddress().getPort());
+        try {
+            forward(ex, id);
+            trace(id, "done");
+        } catch (IOException | RuntimeException e) {
+            trace(id, "done with " + e);
+            throw e;
+        }
+    }
+
+    private void forward(HttpExchange ex, int id) throws IOException {
         String path = ex.getRequestURI().getRawPath();
         String query = ex.getRequestURI().getRawQuery();
 
@@ -142,6 +162,7 @@ public class Proxy {
         }
 
         byte[] requestBody = ex.getRequestBody().readAllBytes();
+        trace(id, "read " + requestBody.length);
         // HttpClient sets Host from the target uri, which is what the server's SubdomainHandler
         // checks against its whitelist, so forwarding to the upstream address is enough - there
         // is nothing to rewrite by hand.
@@ -165,11 +186,13 @@ public class Proxy {
             resp = client.send(req.build(), HttpResponse.BodyHandlers.ofByteArray());
         } catch (Exception e) {
             bump("upstream_fail");
+            trace(id, "upstream failed " + e);
             ex.sendResponseHeaders(502, -1);
             ex.close();
             return;
         }
 
+        trace(id, "upstream " + resp.statusCode());
         Headers out = ex.getResponseHeaders();
         resp.headers().map().forEach((name, values) -> {
             String lower = name.toLowerCase();
@@ -189,6 +212,7 @@ public class Proxy {
         } catch (IOException e) {
             // the browser hung up mid response, which is itself a signal worth counting
             bump("client_disconnected");
+            trace(id, "client gone " + e);
         } finally {
             ex.close();
         }
