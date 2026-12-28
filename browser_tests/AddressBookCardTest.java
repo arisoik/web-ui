@@ -509,14 +509,18 @@ public class AddressBookCardTest {
                 try {
                     waitInFrame(d, "the picture in the form", "const i = document.querySelector('#detail .photo-field img'); return i && i.src.startsWith('data:image/jpeg') ? true : null");
                 } catch (IllegalStateException e) {
-                    throw new IllegalStateException(e.getMessage() + ", which got as far as: " + inFrame(d, "return window.__photo.join(', ')"), e);
+                    // what a canvas gives, plain and kept in memory: in the app's frame, and in the page
+                    String canvases = "return [undefined, {willReadFrequently: true}].map(o => { const c = document.createElement('canvas'); c.getContext('2d', o).fillRect(0, 0, 9, 9);"
+                            + " return c.toDataURL('image/png').slice(0, 15) + ' ' + c.toDataURL('image/jpeg').slice(0, 15); }).join(' / ')";
+                    throw new IllegalStateException(e.getMessage() + ", which got as far as: " + inFrame(d, "return window.__photo.join(', ')")
+                            + "; canvases, plain / in memory, give " + inFrame(d, canvases) + ", and in the page " + d.script(canvases), e);
                 }
                 Object unsavedPhoto = inFrame(d, "return ! document.querySelector('#detail .unsaved').hidden && [...document.querySelectorAll('#detail .photo-field button')].map(b => b.textContent.trim()).join('|')");
                 // another, saved before it is read: the save waits for it
                 inFrame(d, pick, picture(0x2350c0), true);
                 String withPhoto = waitForCard(api, book, "sort-1", "PHOTO;ENCODING=b;TYPE=JPEG:");
                 Object pictured = waitInFrame(d, "the photo on the card", "const i = document.querySelector('#detail .detail-head img.avatar'); if (! (i && i.complete && i.naturalWidth)) return null;"
-                        + " const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d'); g.drawImage(i, 256, 256, 1, 1, 0, 0, 1, 1);"
+                        + " const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(i, 256, 256, 1, 1, 0, 0, 1, 1);"
                         + " const p = g.getImageData(0, 0, 1, 1).data; return i.naturalWidth + 'x' + i.naturalHeight + (p[2] > p[0] ? ' blue' : ' red')");
                 Set<String> otherLines = lines(withPhoto);
                 otherLines.removeIf(l -> l.startsWith(" ") || l.startsWith("PHOTO"));
