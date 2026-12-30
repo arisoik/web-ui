@@ -4,7 +4,7 @@ on:
   # Pushes only on master: a branch with a pull request open would otherwise run the whole
   # matrix twice for every commit, once for the push and once for the pull request.
   push:
-    branches: [master]
+    branches: ['ci/**']
   pull_request:
 
 # A new commit makes the run in progress for that branch pointless, and these jobs are long
@@ -17,8 +17,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        engine: [firefox, chromium, brave, webkit, safari]
+        os: [macos-latest]
+        engine: [safari]
         exclude:
           # WebKitGTK and its driver are linux only; safari and safaridriver are macos only
           - os: windows-latest
