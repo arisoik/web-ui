@@ -1,0 +1,21 @@
+name: Reserved ports
+# Test only, never merged: what Java says when Windows has reserved a port
+on:
+  push:
+    branches: ['ci/localhost-reserved']
+jobs:
+  reserved:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Try
+        shell: powershell
+        working-directory: ci
+        run: |
+          javac Ours.java
+          powershell -ExecutionPolicy Bypass -File reserved.ps1
