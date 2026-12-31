@@ -93,13 +93,34 @@ public class AppWindow {
         return "not readable: " + last;
     }
 
+    /** Takes a picture once the page is drawn: more than a few colours in the middle of the screen */
     static void shot(String name) throws Exception {
+        long begin = System.currentTimeMillis();
+        while (true) {
+            String file = picture(name);
+            Set<Integer> colours = new HashSet<>();
+            java.awt.image.BufferedImage i = javax.imageio.ImageIO.read(new File(file));
+            for (int x = i.getWidth() / 3; x < i.getWidth() * 2 / 3; x += 2)
+                for (int y = i.getHeight() / 5; y < i.getHeight() * 2 / 3; y += 2)
+                    colours.add(i.getRGB(x, y));
+            long s = (System.currentTimeMillis() - begin) / 1000;
+            if (colours.size() > 20 || s > 60) {
+                say("   " + new File(file).getName() + (colours.size() > 20 ? " drawn" : " STILL EMPTY") + " after " + s + " more s; connected to " + connections());
+                return;
+            }
+            shots--;
+            Thread.sleep(2000);
+        }
+    }
+
+    static String picture(String name) throws Exception {
         String file = out.resolve(++shots + "-" + name + ".png").toAbsolutePath().toString();
         if (WIN)
             read("powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.SystemInformation]::VirtualScreen;"
                     + "$i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Left,$b.Top,0,0,$i.Size); $i.Save('" + file + "')");
         else
             read("screencapture", "-x", file);
+        return file;
     }
 
     /** Waits until the app has started its window, or has ended */
