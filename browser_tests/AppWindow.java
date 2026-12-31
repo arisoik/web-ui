@@ -221,6 +221,10 @@ public class AppWindow {
                     say("   the window shows " + page() + "; it is connected to " + connections());
                     shot("reserved");
                     end(app);
+                    for (String f : new String[] {"ipv4", "ipv6"}) // as it was, for the run after this one
+                        read("netsh", "int", f, "set", "dynamicport", "tcp", "start=49152", "num=16384");
+                    for (String x : new String[] {"docker", "hns", "winnat"}) read("net", "stop", x, "/y");
+                    for (String x : new String[] {"winnat", "hns", "docker"}) read("net", "start", x);
                 });
         }
         System.exit(0);
