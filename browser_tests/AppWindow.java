@@ -187,6 +187,20 @@ public class AppWindow {
                     end(app);
                 }
             });
+            if (WIN)
+                step("7. Windows itself has reserved 7777, as for Docker or Hyper-V", () -> {
+                    for (String f : new String[] {"ipv4", "ipv6"})
+                        read("netsh", "int", f, "set", "dynamicport", "tcp", "start=7700", "num=300");
+                    for (String s : new String[] {"docker", "hns", "winnat"}) read("net", "stop", s, "/y");
+                    for (String s : new String[] {"winnat", "hns", "docker"}) read("net", "start", s);
+                    Thread.sleep(3000);
+                    say("   reserved: " + read("netsh", "int", "ipv4", "show", "excludedportrange", "protocol=tcp").lines().filter(l -> l.matches("\\s+7\\d{3}\\s.*")).map(String::trim).collect(Collectors.toList()));
+                    Process app = app("7");
+                    say("   " + started(app, "7") + "; " + ports());
+                    say("   the window shows " + page() + "; it is connected to " + connections());
+                    shot("reserved");
+                    end(app);
+                });
         }
         System.exit(0);
     }

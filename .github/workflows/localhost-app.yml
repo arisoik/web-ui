@@ -2,7 +2,7 @@ name: Localhost app
 # Test only, never merged: the desktop app with its own window while another program wants its port
 on:
   push:
-    branches: ['ci/localhost-app']
+    branches: ['ci/localhost-window']
 jobs:
   app:
     runs-on: ${{ matrix.os }}
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
         code: [new, master]
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +38,13 @@ jobs:
             swiftc -parse-as-library -o server/PeergosWebView packager/MacWebview.swift -framework Cocoa -framework WebKit
           fi
           ls server
+      - name: The web view the window needs
+        shell: powershell
+        run: |
+          curl.exe -sSL -o "$env:RUNNER_TEMP\wv2.exe" "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+          (Get-AuthenticodeSignature "$env:RUNNER_TEMP\wv2.exe") | Format-List Status, SignerCertificate
+          Start-Process -Wait -FilePath "$env:RUNNER_TEMP\wv2.exe" -ArgumentList '/silent','/install'
+          Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application' | Select-Object Name | Out-String | Write-Host
       - name: Run
         working-directory: browser_tests
         shell: bash
