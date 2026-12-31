@@ -1,12 +1,12 @@
-# mount_webdav takes no password in its address, and no plain http with -s: asks for both as a person would type them
-set timeout 25
+# mount_webdav takes no password in its address, and no plain http with -s: asks for both as a person would type them.
+# What it leaves running keeps the terminal, so there is no end of file to wait for, only the end of the command.
+set timeout 10
 set mp [lindex $argv end]
 regexp {http://([^:]+):([^@]+)@(.*)} [lindex $argv end-1] -> u p rest
-spawn /sbin/mount_webdav -i -v Peergos "http://$rest/" $mp
-expect {
-  -nocase "username*:" { send "$u\r"; exp_continue }
-  -nocase "password*:" { send "$p\r"; exp_continue }
-  eof
-}
+spawn -ignore HUP /sbin/mount_webdav -i -v Peergos "http://$rest/" $mp
+expect -nocase "username*:"
+send "$u\r"
+expect -nocase "password*:"
+send "$p\r"
 lassign [wait] a b c code
 exit $code

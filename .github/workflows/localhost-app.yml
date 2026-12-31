@@ -31,6 +31,6 @@ jobs:
             java -Xmx3g -Djava.library.path=native-lib --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow -cp "build:lib/*:lib-build/*" org.junit.runner.JUnitCore peergos.server.tests.WebdavTests > t.log 2>&1 || true
             grep -aE '^(OK|Tests run|[0-9]+\) )|MOUNTED|  sees|  NETSTAT' t.log || true
             grep -a -A25 '^1) ' t.log | cut -c1-300 || true
-            mount | grep -i peergos || true; umount /Volumes/Peergos 2>/dev/null || true
+            mount | grep -i peergos || true; sudo umount -f /Volumes/Peergos 2>/dev/null || true; sleep 2
             sudo mkdir -p /Volumes/Peergos && sudo chown "$(id -u)" /Volumes/Peergos
           done
