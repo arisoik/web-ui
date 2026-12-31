@@ -1,5 +1,5 @@
 name: WebView2 loader
-# Test only, never merged: what the loader the Windows window is built with says on each Windows
+# Test only, never merged: what the folder of the Windows window holds, and what its loader says
 on:
   push:
     branches: ['ci/localhost-loader']
@@ -16,29 +16,17 @@ jobs:
       - name: Try
         shell: powershell
         run: |
-          curl.exe -sSL -o "$env:RUNNER_TEMP\wv2.exe" "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+          $ErrorActionPreference = 'Continue'
           function Try-It($dir, $say) {
-            powershell -NoProfile -Command "Set-Location '$dir'; [Environment]::CurrentDirectory = '$dir'; Add-Type -Path .\Microsoft.Web.WebView2.Core.dll; try { '$say : ' + [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::GetAvailableBrowserVersionString() } catch { `$e = `$_.Exception; while (`$e.InnerException) { `$e = `$e.InnerException }; '$say : ' + `$e.GetType().Name + ' 0x{0:X8} ' -f `$e.HResult + `$e.Message }"
+            powershell -NoProfile -Command "Set-Location '$dir'; [Environment]::CurrentDirectory = '$dir'; Add-Type -Path .\Microsoft.Web.WebView2.Core.dll; try { '$say : ' + [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::GetAvailableBrowserVersionString() } catch { `$e = `$_.Exception; while (`$e.InnerException) { `$e = `$e.InnerException }; '$say : ' + `$e.GetType().Name + ' 0x{0:X8} ' -f `$e.HResult + `$e.Message }; 'loaded from ' + ([Diagnostics.Process]::GetCurrentProcess().Modules | Where-Object ModuleName -like 'WebView2Loader*' | ForEach-Object FileName)"
           }
-          $all = (Invoke-RestMethod https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/index.json).versions | Where-Object { $_ -notmatch '-' }
-          Write-Host "Windows: $([Environment]::OSVersion.Version) $((Get-CimInstance Win32_OperatingSystem).Caption)"
-          foreach ($step in 'as the machine comes', 'after the installer') {
-            Write-Host "== $step"
-            if ($step -like 'after*') { Start-Process -Wait -FilePath "$env:RUNNER_TEMP\wv2.exe" -ArgumentList '/silent','/install' }
-            Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application' -Directory -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $($_.Name)" }
-            reg query "HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" /v pv
-            foreach ($v in '1.0.2651.64', $all[-1]) {
-              $d = "$env:RUNNER_TEMP\p-$v"
-              if (-not (Test-Path $d)) {
-                curl.exe -sSL -o "$d.zip" "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/$v"
-                Expand-Archive "$d.zip" "$d-x"; New-Item -ItemType Directory $d | Out-Null
-                Copy-Item "$d-x\lib\net462\Microsoft.Web.WebView2.Core.dll", "$d-x\runtimes\win-x64\native\WebView2Loader.dll" $d
-              }
-              Try-It $d $v
-            }
-          }
-          Write-Host "== our own window's folder"
+          Write-Host "dotnet $(dotnet --version)"
           dotnet build packager/WindowsWebview.csproj -c Release -o out | Select-Object -Last 4
-          Get-FileHash out\WebView2Loader.dll, "$env:RUNNER_TEMP\p-1.0.2651.64\WebView2Loader.dll", out\runtimes\win-x64\native\WebView2Loader.dll | Format-List Hash, Path
-          Try-It (Resolve-Path out).Path 'ours'
+          Get-ChildItem out -Recurse -File | ForEach-Object { Write-Host ("  {0,8} {1} {2} {3}" -f $_.Length, (Get-FileHash $_.FullName).Hash.Substring(0,12), $_.VersionInfo.FileVersion, $_.FullName.Substring((Resolve-Path out).Path.Length)) }
+          Get-ChildItem "$env:USERPROFILE\.nuget\packages\microsoft.web.webview2" -Recurse -Filter WebView2Loader.dll | ForEach-Object { Write-Host ("  {0,8} {1} {2}" -f $_.Length, (Get-FileHash $_.FullName).Hash.Substring(0,12), $_.FullName) }
+          Try-It (Resolve-Path out).Path 'ours, by PowerShell'
+          Start-Process -FilePath out\PeergosWebView.exe -ArgumentList '7999' -PassThru | Tee-Object -Variable p | Out-Null
+          Start-Sleep 5
+          Get-Process PeergosWebView -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "window title: '$($_.MainWindowTitle)', 64 bit: $([Environment]::Is64BitProcess)"; $_.Modules | Where-Object { $_.FileName -match 'WebView2|wow64' } | ForEach-Object { Write-Host "   $($_.FileName)" } }
+          Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 1 | ForEach-Object { Write-Host "web view process: $($_.ExecutablePath)" }
           exit 0
