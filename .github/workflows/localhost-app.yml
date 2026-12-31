@@ -1,0 +1,50 @@
+name: Localhost app
+# Test only, never merged: the desktop app with its own window while another program wants its port
+on:
+  push:
+    branches: ['ci/localhost-app']
+jobs:
+  app:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        code: [new, master]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Install ant
+        shell: bash
+        run: command -v ant || { [ "$RUNNER_OS" = Windows ] && choco install ant -y --no-progress || brew install ant; }
+      - name: Build
+        shell: bash
+        run: |
+          git submodule update --init
+          cd peergos
+          if [ "${{ matrix.code }}" = new ]; then git fetch -q https://github.com/arisoik/Peergos ci/localhost-probe; else git fetch -q https://github.com/Peergos/Peergos master; fi
+          git checkout -q FETCH_HEAD; git log --oneline -3 | cat; cd ..
+          ant -noinput -Dsubmodule.present=true dist
+      - name: Build the window
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            dotnet build packager/WindowsWebview.csproj -c Release -o out && cp -r out/. server/
+          else
+            swiftc -parse-as-library -o server/PeergosWebView packager/MacWebview.swift -framework Cocoa -framework WebKit
+          fi
+          ls server
+      - name: Run
+        working-directory: browser_tests
+        shell: bash
+        timeout-minutes: 15
+        run: java -cp ../server/Peergos.jar AppWindow.java shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-${{ matrix.os }}-${{ matrix.code }}
+          path: browser_tests/shots
