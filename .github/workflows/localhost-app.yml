@@ -1,42 +1,15 @@
-name: Localhost, new beside master
-# Test only, never merged: the desktop app's window and the system's own drive client, both builds on one machine
+name: Localhost, a Mac's drive
+# Test only, never merged: macOS' own WebDAV client with the drive's server, new beside master
 on:
   push:
-    branches: ['ci/localhost-both']
+    branches: ['ci/localhost-drive']
+permissions:
+  contents: read
+  actions: read
 jobs:
-  jars:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        code: [new, master]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 25
-      - name: Build
-        run: |
-          command -v ant || { sudo apt-get update -q && sudo apt-get install -y ant; }
-          git submodule update --init
-          cd peergos
-          if [ "${{ matrix.code }}" = new ]; then git fetch -q https://github.com/arisoik/Peergos fix/localhost-both-addresses; else git fetch -q https://github.com/Peergos/Peergos 19226a5afb309e672a9a9ee790440e923e320be9; fi
-          git checkout -q FETCH_HEAD; git log --oneline -2 | cat; python3 ../ci/patch_test.py; cd ..
-          ant -noinput -Dsubmodule.present=true dist
-          mkdir -p pack/${{ matrix.code }}; cp -r server/Peergos.jar peergos/build peergos/lib peergos/lib-build peergos/native-lib pack/${{ matrix.code }}/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: jar-${{ matrix.code }}
-          path: pack
-          retention-days: 2
-  look:
-    needs: jars
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 55
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
+  drive:
+    runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -47,45 +20,9 @@ jobs:
         with:
           path: packs
           merge-multiple: true
-      - name: Build the window
-        shell: bash
-        run: |
-          mkdir -p server
-          if [ "$RUNNER_OS" = Windows ]; then
-            dotnet build packager/WindowsWebview.csproj -c Release -o out && cp -r out/. server/
-          else
-            swiftc -parse-as-library -o server/PeergosWebView packager/MacWebview.swift -framework Cocoa -framework WebKit
-          fi
-          ls server packs/*
-      - name: The web view the window needs
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          curl.exe -sSL -o "$env:RUNNER_TEMP\wv2.exe" "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
-          Start-Process -Wait -FilePath "$env:RUNNER_TEMP\wv2.exe" -ArgumentList '/silent','/install'
-          reg query "HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
-          $v = Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application' -Directory | Where-Object Name -match '^\d' | Select-Object -Last 1
-          Write-Host "found $($v.FullName), msedgewebview2.exe there: $(Test-Path (Join-Path $v.FullName msedgewebview2.exe))"
-          Set-Location server
-          Add-Type -Path .\Microsoft.Web.WebView2.Core.dll
-          try { Write-Host ('by itself: ' + [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::GetAvailableBrowserVersionString()) } catch { Write-Host $_.Exception.ToString() }
-          $env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER = $v.FullName
-          try { Write-Host ('told where: ' + [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::GetAvailableBrowserVersionString()) } catch { Write-Host $_.Exception.ToString() }
-          "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=$($v.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          exit 0
-      - name: The window, new
-        working-directory: browser_tests
-        shell: bash
-        timeout-minutes: 20
-        run: cp ../packs/new/Peergos.jar ../server/ && java -cp ../server/Peergos.jar AppWindow.java shots/new
-      - name: The window, master
-        if: always()
-        working-directory: browser_tests
-        shell: bash
-        timeout-minutes: 20
-        run: cp ../packs/master/Peergos.jar ../server/ && java -cp ../server/Peergos.jar AppWindow.java shots/master
-      - name: The drive with macOS' own client
-        if: always() && runner.os == 'macOS'
+          run-id: 52939359552
+          github-token: ${{ github.token }}
+      - name: Mount
         run: |
           sudo mkdir -p /Volumes/Peergos && sudo chown "$(id -u)" /Volumes/Peergos
           chmod +x ci/mac/mount_webdav; export PATH="$PWD/ci/mac:$PATH"; root=$PWD
@@ -93,10 +30,7 @@ jobs:
             cd $root/packs/$c; echo "## drive, $c"
             java -Xmx3g -Djava.library.path=native-lib --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow -cp "build:lib/*:lib-build/*" org.junit.runner.JUnitCore peergos.server.tests.WebdavTests > t.log 2>&1 || true
             grep -aE '^(OK|Tests run|[0-9]+\) )|MOUNTED|  sees|  NETSTAT' t.log || true
-            grep -a -A5 '^1) ' t.log | cut -c1-300 || true
+            grep -a -A25 '^1) ' t.log | cut -c1-300 || true
+            mount | grep -i peergos || true; umount /Volumes/Peergos 2>/dev/null || true
+            sudo mkdir -p /Volumes/Peergos && sudo chown "$(id -u)" /Volumes/Peergos
           done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: look-${{ matrix.os }}
-          path: browser_tests/shots
