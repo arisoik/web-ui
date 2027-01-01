@@ -4,7 +4,7 @@ on:
   # Pushes only on master: a branch with a pull request open would otherwise run the whole
   # matrix twice for every commit, once for the push and once for the pull request.
   push:
-    branches: [master]
+    branches: [master, 'ci/**']
   pull_request:
 
 # A new commit makes the run in progress for that branch pointless, and these jobs are long
@@ -62,7 +62,10 @@ jobs:
         esac
 
     - name: Build server and web ui
-      run: ant -noinput -buildfile build.xml peergos_submodule_sync dist
+      run: |
+        git submodule update --init
+        cd peergos && git fetch -q https://github.com/arisoik/Peergos 1d4b69192a4c1d0439b032a08bb49f746b0adc25 && git checkout -q FETCH_HEAD && git log --oneline -3 | cat && cd ..
+        ant -noinput -Dsubmodule.present=true -buildfile build.xml dist
       shell: bash
 
     # No driver is ever downloaded by the tests. Firefox needs none at all - it is driven over
